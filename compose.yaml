@@ -14,7 +14,18 @@ services:
     # Sized for a single household on a Raspberry Pi; the app opens at most 8 connections.
     # The limit includes the page cache, which keeps the daily summaries of a large
     # health_data_point table in memory, so leave it well above shared_buffers.
-    command: ['postgres', '-c', 'shared_buffers=64MB', '-c', 'max_connections=20']
+    command:
+      [
+        'postgres',
+        '-c',
+        'shared_buffers=64MB',
+        '-c',
+        'max_connections=20',
+        '-c',
+        'random_page_cost=1.1',
+        '-c',
+        'effective_cache_size=384MB'
+      ]
     mem_limit: 512m
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-homefit}
@@ -24,9 +35,11 @@ services:
       - pgdata:/var/lib/postgresql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
-      interval: 5s
+      interval: 60s
       timeout: 5s
       retries: 12
+      start_period: 30s
+      start_interval: 5s
 
   app:
     build: .

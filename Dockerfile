@@ -31,7 +31,7 @@ COPY --chown=bun:bun package.json server.js ./
 COPY --chown=bun:bun drizzle ./drizzle
 USER bun
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-	CMD ["bun", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+HEALTHCHECK --interval=60s --timeout=5s --start-period=30s --start-interval=5s --retries=3 \
+	CMD ["sh", "-c", "wget -q --spider http://127.0.0.1:${PORT:-3000}/api/health"]
 # --smol grows the heap more slowly and collects garbage more often: the app is small and runs on a Pi.
 CMD ["bun", "--smol", "server.js"]

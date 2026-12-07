@@ -16,6 +16,8 @@ const QUEUE = {
 } as const;
 
 const DELETE_BUDGET_MS = 60_000;
+const INTERACTIVE_POLL_INTERVAL_SECONDS = 15;
+const SCHEDULED_POLL_INTERVAL_SECONDS = 60;
 
 let boss: PgBoss | null = null;
 
@@ -68,47 +70,68 @@ export async function startJobs(options: JobsOptions): Promise<void> {
 
 	await instance.work<{ connectionId: string }>(
 		QUEUE.sync,
-		{ localConcurrency: 2 },
+		{ localConcurrency: 2, pollingIntervalSeconds: INTERACTIVE_POLL_INTERVAL_SECONDS },
 		async ([job]: Job<{ connectionId: string }>[]) => {
 			const more = await syncConnection({ db, config }, job.data.connectionId);
 			if (more) await requestSync(job.data.connectionId);
 		}
 	);
 	// A KeysetUnavailableError (or any other failure) leaves the delivery queued for a retry.
-	await instance.work<{ deliveryId: string }>(QUEUE.webhook, async ([job]) => {
-		for (const connectionId of await processDelivery(db, job.data.deliveryId)) {
-			await requestSync(connectionId);
+	await instance.work<{ deliveryId: string }>(
+		QUEUE.webhook,
+		{ pollingIntervalSeconds: INTERACTIVE_POLL_INTERVAL_SECONDS },
+		async ([job]) => {
+			for (const connectionId of await processDelivery(db, job.data.deliveryId)) {
+				await requestSync(connectionId);
+			}
 		}
-	});
-	await instance.work<{ connectionId: string; generation: number }>(QUEUE.delete, async ([job]) => {
-		const deadline = Date.now() + DELETE_BUDGET_MS;
-		while (Date.now() < deadline) {
-			const result = await deleteConnectionDataBatch(
-				db,
-				job.data.connectionId,
-				job.data.generation
-			);
-			if (result !== 'continue') return;
+	);
+	await instance.work<{ connectionId: string; generation: number }>(
+		QUEUE.delete,
+		{ pollingIntervalSeconds: INTERACTIVE_POLL_INTERVAL_SECONDS },
+		async ([job]) => {
+			const deadline = Date.now() + DELETE_BUDGET_MS;
+			while (Date.now() < deadline) {
+				const result = await deleteConnectionDataBatch(
+					db,
+					job.data.connectionId,
+					job.data.generation
+				);
+				if (result !== 'continue') return;
+			}
+			await requestDeletion(job.data.connectionId, job.data.generation);
 		}
-		await requestDeletion(job.data.connectionId, job.data.generation);
-	});
+	);
 	// Safety net for work whose job was never enqueued or ran out of retries.
-	await instance.work(QUEUE.dispatch, async () => {
-		for (const connectionId of await findDueConnections(db)) await requestSync(connectionId);
-		for (const { connectionId, generation } of await findPendingDeletions(db)) {
-			await requestDeletion(connectionId, generation);
+	await instance.work(
+		QUEUE.dispatch,
+		{ pollingIntervalSeconds: SCHEDULED_POLL_INTERVAL_SECONDS },
+		async () => {
+			for (const connectionId of await findDueConnections(db)) await requestSync(connectionId);
+			for (const { connectionId, generation } of await findPendingDeletions(db)) {
+				await requestDeletion(connectionId, generation);
+			}
+			for (const deliveryId of await rescheduleStrandedDeliveries(db)) {
+				await requestWebhookProcessing(deliveryId);
+			}
 		}
-		for (const deliveryId of await rescheduleStrandedDeliveries(db)) {
-			await requestWebhookProcessing(deliveryId);
+	);
+	await instance.work(
+		QUEUE.reconcile,
+		{ pollingIntervalSeconds: SCHEDULED_POLL_INTERVAL_SECONDS },
+		async () => {
+			for (const connectionId of await queueDailyReconciliation(db))
+				await requestSync(connectionId);
 		}
-	});
-	await instance.work(QUEUE.reconcile, async () => {
-		for (const connectionId of await queueDailyReconciliation(db)) await requestSync(connectionId);
-	});
-	await instance.work(QUEUE.cleanup, async () => {
-		const result = await cleanupOperationalData(db);
-		console.info('[jobs] Google Health cleanup', result);
-	});
+	);
+	await instance.work(
+		QUEUE.cleanup,
+		{ pollingIntervalSeconds: SCHEDULED_POLL_INTERVAL_SECONDS },
+		async () => {
+			const result = await cleanupOperationalData(db);
+			console.info('[jobs] Google Health cleanup', result);
+		}
+	);
 }
 
 export async function stopJobs(): Promise<void> {

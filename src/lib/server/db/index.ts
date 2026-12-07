@@ -34,6 +34,8 @@ export const databaseUrl = postgresConnectionString({
 	port: POSTGRES_PORT
 });
 
-export const pool = new pg.Pool({ connectionString: databaseUrl, max: 10 });
+// Single-household app on a Raspberry Pi: each connection is a Postgres process (5-20 MB).
+// Five covers concurrent requests plus the two sync jobs that share this pool.
+export const pool = new pg.Pool({ connectionString: databaseUrl, max: 5 });
 
 export const db = drizzle(pool, { schema });

@@ -33,7 +33,7 @@ export async function startJobs(options: JobsOptions): Promise<void> {
 	const instance = new PgBoss({
 		connectionString: options.connectionString,
 		schema: 'pgboss',
-		max: 4,
+		max: 3,
 		application_name: 'homefit-jobs',
 		schedule: options.worker,
 		supervise: options.worker

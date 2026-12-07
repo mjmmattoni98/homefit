@@ -16,6 +16,11 @@ services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
+    # Sized for a single household on a Raspberry Pi; the app opens at most 8 connections.
+    # The limit includes the page cache, which keeps the daily summaries of a large
+    # health_data_point table in memory, so leave it well above shared_buffers.
+    command: ['postgres', '-c', 'shared_buffers=64MB', '-c', 'max_connections=20']
+    mem_limit: 512m
     environment:
       POSTGRES_USER: homefit
       POSTGRES_PASSWORD: homefittest
@@ -34,6 +39,8 @@ services:
     build: .
     image: homefit:test
     restart: unless-stopped
+    # Bun sizes its heap from the container's memory limit.
+    mem_limit: 256m
     depends_on:
       db:
         condition: service_healthy

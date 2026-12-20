@@ -230,6 +230,7 @@
 	"auth_email": "Email",
 	"auth_password": "Password",
 	"auth_password_hint": "At least 8 characters.",
+	"auth_show_password": "Show password",
 	"auth_no_account": "Don't have an account?",
 	"auth_have_account": "Already have an account?",
 	"auth_signup_disabled_title": "Sign-ups are closed",

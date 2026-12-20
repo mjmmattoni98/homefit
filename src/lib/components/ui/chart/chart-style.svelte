@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { THEMES, type ChartConfig } from './chart-utils.js';
+	import type { ChartConfig } from './chart-utils.js';
 
 	let { id, config }: { id: string; config: ChartConfig } = $props();
 
@@ -10,21 +10,15 @@
 	const themeContents = $derived.by(() => {
 		if (!colorConfig || !colorConfig.length) return;
 
-		const themeContents = [];
-		for (const [_theme, prefix] of Object.entries(THEMES)) {
-			let content = `${prefix} [data-chart=${id}] {\n`;
-			const color = colorConfig.map(([key, itemConfig]) => {
-				const theme = _theme as keyof typeof itemConfig.theme;
-				const color = itemConfig.theme?.[theme] || itemConfig.color;
-				return color ? `\t--color-${key}: ${color};` : null;
-			});
+		// light-dark() follows the page's color-scheme, so one rule serves both themes.
+		const colors = colorConfig.map(([key, itemConfig]) => {
+			const color = itemConfig.theme
+				? `light-dark(${itemConfig.theme.light}, ${itemConfig.theme.dark})`
+				: itemConfig.color;
+			return color ? `\t--color-${key}: ${color};` : null;
+		});
 
-			content += color.join('\n') + '\n}';
-
-			themeContents.push(content);
-		}
-
-		return themeContents.join('\n');
+		return `[data-chart=${id}] {\n${colors.filter(Boolean).join('\n')}\n}`;
 	});
 </script>
 

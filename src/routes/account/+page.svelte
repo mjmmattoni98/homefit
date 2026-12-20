@@ -4,6 +4,7 @@
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import PasswordInput from '#lib/components/PasswordInput.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import SiteHeader from '#lib/components/SiteHeader.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -118,20 +119,18 @@
 						<div class="grid items-start gap-x-6 gap-y-4 sm:grid-cols-2">
 							<Field.Field>
 								<Field.Label for="current-password">{m.account_current_password()}</Field.Label>
-								<Input
+								<PasswordInput
 									id="current-password"
 									name="currentPassword"
-									type="password"
 									autocomplete="current-password"
 									required
 								/>
 							</Field.Field>
 							<Field.Field>
 								<Field.Label for="new-password">{m.account_new_password()}</Field.Label>
-								<Input
+								<PasswordInput
 									id="new-password"
 									name="newPassword"
-									type="password"
 									autocomplete="new-password"
 									minlength={8}
 									required
@@ -165,10 +164,9 @@
 						<div class="grid items-end gap-x-6 gap-y-4 sm:grid-cols-2">
 							<Field.Field>
 								<Field.Label for="delete-password">{m.account_delete_password()}</Field.Label>
-								<Input
+								<PasswordInput
 									id="delete-password"
 									name="password"
-									type="password"
 									autocomplete="current-password"
 									required
 								/>

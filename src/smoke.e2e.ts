@@ -33,13 +33,19 @@ for (const theme of ['light', 'dark'] as const) {
 		const colors = { light: '#f5f7f9', dark: '#121721' };
 		await expect(themeColor).toHaveCount(1);
 		await expect(themeColor).toHaveAttribute('content', colors[theme]);
+		// The browser prefers light here, so toggling to light clears the override instead of
+		// pinning it, and the color-scheme meta goes back to following the system.
+		const colorScheme = page.locator('meta[name="color-scheme"]');
+		await expect(colorScheme).toHaveAttribute('content', theme);
 		await page.getByRole('button', { name: 'Toggle dark mode' }).click();
 		await expect(themeColor).toHaveAttribute(
 			'content',
 			colors[theme === 'dark' ? 'light' : 'dark']
 		);
+		await expect(colorScheme).toHaveAttribute('content', theme === 'dark' ? 'light dark' : 'dark');
 		await page.getByRole('button', { name: 'Toggle dark mode' }).click();
 		await expect(themeColor).toHaveAttribute('content', colors[theme]);
+		await expect(colorScheme).toHaveAttribute('content', theme === 'dark' ? 'dark' : 'light dark');
 		await expect(page.getByTestId('export-zone')).toContainText('Your first import will save');
 		const hevyHeader =
 			'title,start_time,end_time,description,exercise_title,set_index,set_type,weight_kg,reps';
@@ -198,5 +204,28 @@ for (const theme of ['light', 'dark'] as const) {
 			'content',
 			theme === 'dark' ? '#121721' : '#f5f7f9'
 		);
+		await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', theme);
+		await expect(page.locator('html')).toHaveCSS('color-scheme', theme);
+	});
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+	test(`system colour scheme without JavaScript (${scheme})`, async ({ browser }) => {
+		const context = await browser.newContext({ javaScriptEnabled: false, colorScheme: scheme });
+		const page = await context.newPage();
+		await page.goto('/sign-in');
+		await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute(
+			'content',
+			'light dark'
+		);
+		await expect(page.locator('html')).toHaveCSS('color-scheme', 'light dark');
+		// The dark tokens follow the system preference, not a class set by script.
+		const background = await page
+			.locator('body')
+			.evaluate((body) => getComputedStyle(body).backgroundColor);
+		const lightness = Number(/oklch\(([\d.]+)/.exec(background)?.[1] ?? Number.NaN);
+		if (scheme === 'dark') expect(lightness).toBeLessThan(0.5);
+		else expect(lightness).toBeGreaterThan(0.5);
+		await context.close();
 	});
 }

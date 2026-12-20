@@ -18,8 +18,10 @@ body {
 	-webkit-font-smoothing: antialiased;
 	caret-color: var(--color-sun);
 }
-.dark body {
-	font-weight: 350;
+body {
+	@variant dark {
+		font-weight: 350;
+	}
 }
 ::selection {
 	background: color-mix(in oklab, var(--color-sun) 28%, transparent);

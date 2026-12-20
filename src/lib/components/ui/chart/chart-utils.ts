@@ -1,7 +1,8 @@
 import type { Tooltip } from 'layerchart';
 import { getContext, setContext, type Component, type Snippet } from 'svelte';
 
-export const THEMES = { light: '', dark: '.dark' } as const;
+// Theme colours become light-dark() pairs, which follow the page's color-scheme.
+export const THEMES = { light: 'light', dark: 'dark' } as const;
 
 export type ChartConfig = {
 	[k in string]: {

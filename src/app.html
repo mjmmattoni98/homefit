@@ -7,16 +7,20 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 
 		<meta name="text-scale" content="scale" />
+		<!-- "light dark" follows the system; the script below pins a stored choice. The CSS reads
+		     this meta, so the theme is right before hydration and without JavaScript. -->
+		<meta name="color-scheme" content="light dark" />
 		%sveltekit.head%
 		<script nonce="%sveltekit.nonce%">
-			// Initialize mode before paint; ModeWatcher resumes tracking after hydration.
+			// Apply a stored override before paint; the root layout keeps it in sync after hydration.
 			try {
 				var storedMode = localStorage.getItem('mode-watcher-mode');
+				var pinned = storedMode === 'light' || storedMode === 'dark';
+				document.querySelector('meta[name="color-scheme"]').content = pinned
+					? storedMode
+					: 'light dark';
 				var dark =
-					storedMode === 'dark' ||
-					(storedMode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-				document.documentElement.classList.toggle('dark', dark);
-				document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+					storedMode === 'dark' || (!pinned && matchMedia('(prefers-color-scheme: dark)').matches);
 				var themeColor = document.querySelector('meta[name="theme-color"]');
 				if (themeColor) themeColor.content = dark ? '#121721' : '#f5f7f9';
 			} catch {}

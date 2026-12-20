@@ -382,8 +382,8 @@ export async function getOverview(db: Database, userId: string, days: number): P
 	const fromDate = formatLocalDate(
 		Math.max(MIN_LOCAL_DATE_EPOCH_MS, anchorEpoch - (days - 1) * DAY_MS)
 	);
-	const selected = [...latest]
-		.sort((left, right) => {
+	const selected = latest
+		.toSorted((left, right) => {
 			const leftPriority = OVERVIEW_PRIORITY.get(left.dataType) ?? Number.POSITIVE_INFINITY;
 			const rightPriority = OVERVIEW_PRIORITY.get(right.dataType) ?? Number.POSITIVE_INFINITY;
 			return leftPriority - rightPriority || compareDataTypes(left.dataType, right.dataType);

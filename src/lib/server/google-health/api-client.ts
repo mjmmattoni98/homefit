@@ -174,10 +174,7 @@ type RequestDeadline = {
 function createRequestDeadline(): RequestDeadline {
 	const controller = new AbortController();
 	let didTimeOut = false;
-	let rejectExpired: (reason: unknown) => void = () => undefined;
-	const expired = new Promise<never>((_resolve, reject) => {
-		rejectExpired = reject;
-	});
+	const { promise: expired, reject: rejectExpired } = Promise.withResolvers<never>();
 	const timeout = setTimeout(() => {
 		didTimeOut = true;
 		controller.abort();

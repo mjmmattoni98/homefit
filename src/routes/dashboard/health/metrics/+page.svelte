@@ -13,7 +13,7 @@
 
 	const metricsQuery = getMetrics(null);
 	const metrics = $derived(
-		[...(metricsQuery.current ?? [])].sort((left, right) =>
+		(metricsQuery.current ?? []).toSorted((left, right) =>
 			metricLabel(left.dataType).localeCompare(metricLabel(right.dataType))
 		)
 	);

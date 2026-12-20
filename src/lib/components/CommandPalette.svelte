@@ -9,7 +9,7 @@
 </script>
 
 <script lang="ts">
-	import { toggleMode } from 'mode-watcher';
+	import { toggleColorScheme } from '#lib/components/color-scheme-toggle.js';
 	import * as Command from '#lib/components/ui/command/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale, locales, setLocale } from '#lib/paraglide/runtime.js';
@@ -49,7 +49,7 @@
 		</Command.Group>
 		<Command.Separator />
 		<Command.Group heading={m.command_group_actions()}>
-			<Command.Item value={m.theme_toggle()} onSelect={() => run(toggleMode)}>
+			<Command.Item value={m.theme_toggle()} onSelect={() => run(toggleColorScheme)}>
 				<SunMoonIcon />
 				{m.theme_toggle()}
 			</Command.Item>

@@ -21,10 +21,28 @@
 @import './tokens.css';
 @import './base.css' layer(base);
 
-@custom-variant dark (&:is(.dark *));
+/* Dark is read from <meta name="color-scheme"> (src/app.html): "dark" pins it, and "light dark"
+ * follows the system preference. No class is involved, so the theme is right without JavaScript.
+ * :where() keeps the specificity flat; the variant still wins by coming later. */
+@custom-variant dark {
+	&:where(
+		:root:has(> head > meta[name='color-scheme'][content='dark']),
+		:root:has(> head > meta[name='color-scheme'][content='dark']) *
+	) {
+		@slot;
+	}
+	@media (prefers-color-scheme: dark) {
+		&:where(
+			:root:has(> head > meta[name='color-scheme'][content='light dark']),
+			:root:has(> head > meta[name='color-scheme'][content='light dark']) *
+		) {
+			@slot;
+		}
+	}
+}
 
 /* shadcn's names, pointed at the day and night tokens. Dark needs no block of its own: the tokens
- * move under .dark and these follow. */
+ * move under the dark variant and these follow. */
 :root {
 	--background: var(--color-day);
 	--foreground: var(--color-ink);

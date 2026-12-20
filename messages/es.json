@@ -230,6 +230,7 @@
 	"auth_email": "Correo electrónico",
 	"auth_password": "Contraseña",
 	"auth_password_hint": "Al menos 8 caracteres.",
+	"auth_show_password": "Mostrar contraseña",
 	"auth_no_account": "¿No tienes cuenta?",
 	"auth_have_account": "¿Ya tienes cuenta?",
 	"auth_signup_disabled_title": "El registro está cerrado",

@@ -56,7 +56,7 @@ A second Compose project for disposable use, including by coding agents. It has 
 docker compose -f compose.test.yaml up -d --build
 ```
 
-Open http://127.0.0.1:3300 and create an account. The database is `homefit_test` on `127.0.0.1:5434` (user `homefit`, password `homefittest`). Google Health stays off. The process only starts when `POSTGRES_DB` is `homefit_test` and every Google Health credential is empty, so this stack cannot open your real database or sync your real health data.
+Open http://127.0.0.1:3300 and create an account. The database is `homefit_test` on `127.0.0.1:5434` (user `homefit`, password `homefittest`). Google Health and AI stay off. The process only starts when `POSTGRES_DB` is `homefit_test` and every Google Health credential and `AI_GATEWAY_API_KEY` are empty, so this stack cannot open your real database, sync your real health data, or call the AI Gateway.
 
 `docker compose -f compose.test.yaml down -v` deletes the disposable volume. The main stack is left as it is.
 
@@ -97,6 +97,10 @@ Importing an export again is safe: unchanged records are skipped and edited ones
 ## Google Health (optional)
 
 Leave the `GOOGLE_HEALTH_*` variables empty and the integration is disabled entirely: no routes, jobs or UI. To enable it you need a Google Cloud OAuth client with the Google Health API; follow [docs/google-health-setup.md](docs/google-health-setup.md).
+
+## AI SDK (optional)
+
+Server-side AI access uses the [AI SDK](https://ai-sdk.dev/) through the Vercel AI Gateway, configured in `src/lib/server/ai/`. Leave `AI_GATEWAY_API_KEY` empty to disable it. For future server-side AI features, set `AI_GATEWAY_API_KEY` and optionally `HOMEFIT_AI_MODEL` (default `anthropic/claude-sonnet-5.5`). When enabled, use `aiConfig.getModel()` or `aiConfig.getGateway()` rather than plain model strings. Prompts and any included health data are sent to Vercel AI Gateway and the selected model provider.
 
 ## Local development
 

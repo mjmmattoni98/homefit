@@ -47,4 +47,4 @@ docker compose -f compose.test.yaml up -d --build
 - Database: `homefit_test` at `127.0.0.1:5434`, user `homefit`, password `homefittest`
 - Create a new account there. Keep real Sleep Cycle, Hevy, and Google Health data out of it.
 
-`docker compose -f compose.test.yaml down -v` deletes only that volume. The test process starts only when `POSTGRES_DB` is `homefit_test` and Google Health credentials are empty.
+`docker compose -f compose.test.yaml down -v` deletes only that volume. The test process starts only when `POSTGRES_DB` is `homefit_test` and Google Health and AI credentials are empty.

@@ -56,3 +56,16 @@ it('defaults registration to first-user and validates modes', async () => {
 	expect(await read(mode, 'closed')).toBe('closed');
 	await expect(read(mode, 'unknown')).rejects.toThrow();
 });
+
+describe('AI environment variables', () => {
+	it('disables the Gateway key when unset and defaults the model', async () => {
+		const key = variables.AI_GATEWAY_API_KEY.schema as EnvSchema;
+		const model = variables.HOMEFIT_AI_MODEL.schema as EnvSchema;
+		expect(await read(key, undefined)).toBe('');
+		expect(await read(key, '  key  ')).toBe('key');
+		expect(await read(model, undefined)).toBe('anthropic/claude-sonnet-5.5');
+		expect(await read(model, '  ')).toBe('anthropic/claude-sonnet-5.5');
+		expect(await read(model, ' openai/gpt-6-astra ')).toBe('openai/gpt-6-astra');
+		await expect(read(model, 'not-a-gateway-model')).rejects.toThrow(/HOMEFIT_AI_MODEL/);
+	});
+});

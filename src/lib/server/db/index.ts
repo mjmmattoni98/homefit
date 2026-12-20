@@ -2,6 +2,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { building } from '$app/env';
 import {
+	AI_GATEWAY_API_KEY,
 	GOOGLE_HEALTH_CLIENT_ID,
 	GOOGLE_HEALTH_CLIENT_SECRET,
 	GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY,
@@ -22,7 +23,8 @@ if (!building && process.env.VITEST === undefined) {
 		database: POSTGRES_DB,
 		googleHealthClientId: GOOGLE_HEALTH_CLIENT_ID,
 		googleHealthClientSecret: GOOGLE_HEALTH_CLIENT_SECRET,
-		googleHealthEncryptionKey: GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY
+		googleHealthEncryptionKey: GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY,
+		aiGatewayApiKey: AI_GATEWAY_API_KEY
 	});
 }
 

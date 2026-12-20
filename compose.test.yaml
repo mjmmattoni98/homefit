@@ -64,6 +64,8 @@ services:
       GOOGLE_HEALTH_TOKEN_PREVIOUS_KEYS: '{}'
       GOOGLE_HEALTH_REDIRECT_URI: ''
       GOOGLE_HEALTH_WEBHOOK_AUTHORIZATION: ''
+      AI_GATEWAY_API_KEY: ''
+      HOMEFIT_AI_MODEL: anthropic/claude-sonnet-5.5
     ports:
       - '127.0.0.1:3300:3000'
 

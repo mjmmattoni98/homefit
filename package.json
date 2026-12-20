@@ -31,10 +31,12 @@
 	},
 	"dependencies": {
 		"@js-temporal/polyfill": "^0.5.1",
+		"ai": "^7.1.15",
 		"better-auth": "^1.7.12",
 		"drizzle-orm": "^0.45.4",
 		"pg": "^8.23.1",
-		"pg-boss": "^12.38.0"
+		"pg-boss": "^12.38.0",
+		"zod": "^4.6.7"
 	},
 	"devDependencies": {
 		"@electric-sql/pglite": "^0.5.10",
@@ -80,6 +82,9 @@
 		"vite": "^8.3.4",
 		"vitest": "^5.0.5",
 		"vitest-browser-svelte": "^3.1.0"
+	},
+	"overrides": {
+		"cross-spawn": "^7.1.2"
 	},
 	"imports": {
 		"#lib": "./src/lib/index.js",

@@ -17,14 +17,15 @@ describe('assertInstanceBoundary', () => {
 		).not.toThrow();
 	});
 
-	it('allows the test app only on the disposable database without Google Health credentials', () => {
+	it('allows the test app only on the disposable database without external credentials', () => {
 		expect(() =>
 			assertInstanceBoundary({
 				instance: 'test',
 				database: TEST_DATABASE_NAME,
 				googleHealthClientId: ' ',
 				googleHealthClientSecret: '',
-				googleHealthEncryptionKey: undefined
+				googleHealthEncryptionKey: undefined,
+				aiGatewayApiKey: ''
 			})
 		).not.toThrow();
 	});
@@ -52,6 +53,16 @@ describe('assertInstanceBoundary', () => {
 				googleHealthClientId: 'client-id'
 			})
 		).toThrow(/GOOGLE_HEALTH_CLIENT_ID/);
+	});
+
+	it('stops the test app from loading an AI Gateway key', () => {
+		expect(() =>
+			assertInstanceBoundary({
+				instance: 'test',
+				database: TEST_DATABASE_NAME,
+				aiGatewayApiKey: 'gateway-key'
+			})
+		).toThrow(/AI_GATEWAY_API_KEY/);
 	});
 
 	it('rejects an unknown instance name', () => {
@@ -82,5 +93,6 @@ describe('Compose isolation', () => {
 		expect(testConfig).toContain('name: homefit-test-pgdata');
 		expect(testConfig).toContain('127.0.0.1:3300:3000');
 		expect(testConfig).toContain('127.0.0.1:5434:5432');
+		expect(testConfig).toContain("AI_GATEWAY_API_KEY: ''");
 	});
 });

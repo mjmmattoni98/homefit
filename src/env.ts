@@ -1,6 +1,7 @@
 import { defineEnvVars } from '@sveltejs/kit/env';
 import { building } from '$app/env';
 import * as v from 'valibot';
+import { DEFAULT_AI_MODEL, isValidAiModelId } from './lib/server/ai/model-id';
 
 const optionalString = v.optional(v.pipe(v.string(), v.trim()), '');
 const booleanFlag = (fallback: boolean) =>
@@ -131,5 +132,18 @@ export const variables = defineEnvVars({
 		description:
 			'Exact `Authorization` header Google sends to the webhook. Leave empty to rely on scheduled sync only.',
 		schema: optionalString
+	},
+	AI_GATEWAY_API_KEY: {
+		description:
+			'Vercel AI Gateway API key used by the AI SDK. Leave empty to disable server-side AI features.',
+		schema: optionalString
+	},
+	HOMEFIT_AI_MODEL: {
+		description:
+			'AI Gateway model identifier in `creator/model-name` form. Defaults to `anthropic/claude-sonnet-5.5`.',
+		schema: v.pipe(
+			withDefault(DEFAULT_AI_MODEL),
+			v.check(isValidAiModelId, 'HOMEFIT_AI_MODEL must use the AI Gateway provider/model format.')
+		)
 	}
 });

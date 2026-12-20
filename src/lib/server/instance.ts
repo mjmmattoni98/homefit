@@ -11,10 +11,11 @@ export interface InstanceBoundary {
 	googleHealthClientId?: string | undefined;
 	googleHealthClientSecret?: string | undefined;
 	googleHealthEncryptionKey?: string | undefined;
+	aiGatewayApiKey?: string | undefined;
 }
 
 /**
- * Refuses to boot when the test stack could reach the main database or Google Health
+ * Refuses to boot when the test stack could reach the main database or real external
  * credentials, and when the main stack is pointed at the disposable database.
  */
 export function assertInstanceBoundary(input: InstanceBoundary): void {
@@ -38,12 +39,13 @@ export function assertInstanceBoundary(input: InstanceBoundary): void {
 		[
 			['GOOGLE_HEALTH_CLIENT_ID', input.googleHealthClientId],
 			['GOOGLE_HEALTH_CLIENT_SECRET', input.googleHealthClientSecret],
-			['GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY', input.googleHealthEncryptionKey]
+			['GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY', input.googleHealthEncryptionKey],
+			['AI_GATEWAY_API_KEY', input.aiGatewayApiKey]
 		] as const
 	).filter(([, value]) => (value ?? '').trim() !== '');
 	if (present.length > 0) {
 		throw new Error(
-			`The test stack starts with Google Health disabled. Unset ${present.map(([name]) => name).join(', ')}.`
+			`The test stack starts with external integrations disabled. Unset ${present.map(([name]) => name).join(', ')}.`
 		);
 	}
 }

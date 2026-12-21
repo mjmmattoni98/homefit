@@ -145,5 +145,16 @@ export const variables = defineEnvVars({
 			withDefault(DEFAULT_AI_MODEL),
 			v.check(isValidAiModelId, 'HOMEFIT_AI_MODEL must use the AI Gateway provider/model format.')
 		)
+	},
+	HOMEFIT_AI_DAILY_LIMIT: {
+		description: 'Maximum button and chat AI requests per account and local day. Defaults to 50.',
+		schema: v.pipe(
+			v.optional(v.string(), '50'),
+			v.transform((value) => Number(value)),
+			v.number(),
+			v.integer(),
+			v.minValue(1),
+			v.maxValue(10_000)
+		)
 	}
 });

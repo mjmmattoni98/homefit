@@ -8,6 +8,7 @@ export type AiModel = ReturnType<AiGateway>;
 
 export interface AiConfig {
 	readonly modelId: string;
+	readonly dailyLimit: number;
 	/** Lazily creates the Gateway provider using the API key from `$app/env/private`. */
 	getGateway(): Promise<AiGateway>;
 	/** Lazily creates the configured Gateway language model. */
@@ -17,6 +18,7 @@ export interface AiConfig {
 export interface AiEnv {
 	AI_GATEWAY_API_KEY: string;
 	HOMEFIT_AI_MODEL: string;
+	HOMEFIT_AI_DAILY_LIMIT: number;
 }
 
 /**
@@ -28,6 +30,10 @@ export function loadAiConfig(env: AiEnv): AiConfig | null {
 	const modelId = env.HOMEFIT_AI_MODEL.trim() || DEFAULT_AI_MODEL;
 	if (!isValidAiModelId(modelId)) {
 		throw new Error('HOMEFIT_AI_MODEL must use the AI Gateway provider/model format.');
+	}
+	const dailyLimit = env.HOMEFIT_AI_DAILY_LIMIT;
+	if (!Number.isInteger(dailyLimit) || dailyLimit < 1 || dailyLimit > 10_000) {
+		throw new Error('HOMEFIT_AI_DAILY_LIMIT must be an integer from 1 to 10000.');
 	}
 	const apiKey = env.AI_GATEWAY_API_KEY.trim();
 	if (apiKey === '') return null;
@@ -52,5 +58,5 @@ export function loadAiConfig(env: AiEnv): AiConfig | null {
 			});
 		return modelPromise;
 	};
-	return Object.freeze({ modelId, getGateway, getModel });
+	return Object.freeze({ modelId, dailyLimit, getGateway, getModel });
 }

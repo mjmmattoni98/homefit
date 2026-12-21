@@ -213,6 +213,97 @@ export const dailyGoalEntry = pgTable(
 );
 
 // ---------------------------------------------------------------------------
+// AI features (optional integration)
+// ---------------------------------------------------------------------------
+
+export const aiSettings = pgTable(
+	'ai_settings',
+	{
+		userId: ownerId().primaryKey(),
+		enabled: boolean('enabled').notNull().default(true),
+		locale: text('locale'),
+		updatedAt: instant('updated_at')
+			.notNull()
+			.defaultNow()
+			.$onUpdate(() => new Date())
+	},
+	(table) => [
+		check(
+			'ai_settings_locale_check',
+			sql`${table.locale} is null or ${table.locale} in ('en', 'es')`
+		)
+	]
+);
+
+export const aiUsage = pgTable(
+	'ai_usage',
+	{
+		userId: ownerId(),
+		day: localDay('day').notNull(),
+		count: integer('count').notNull()
+	},
+	(table) => [
+		primaryKey({ columns: [table.userId, table.day] }),
+		check('ai_usage_count_check', sql`${table.count} between 0 and 10000`)
+	]
+);
+
+export const aiInsight = pgTable(
+	'ai_insight',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		userId: ownerId(),
+		kind: text('kind').notNull(),
+		subject: text('subject').notNull(),
+		content: jsonb('content').$type<Record<string, unknown>>().notNull(),
+		fingerprint: text('fingerprint').notNull(),
+		locale: text('locale').notNull(),
+		model: text('model').notNull(),
+		createdAt: instant('created_at').notNull().defaultNow()
+	},
+	(table) => [
+		uniqueIndex('ai_insight_user_kind_subject_idx').on(table.userId, table.kind, table.subject),
+		index('ai_insight_user_kind_created_idx').on(table.userId, table.kind, table.createdAt.desc()),
+		check('ai_insight_kind_check', sql`${table.kind} in ('weekly', 'sleep', 'exercise', 'goals')`),
+		check('ai_insight_locale_check', sql`${table.locale} in ('en', 'es')`)
+	]
+);
+
+export const aiChat = pgTable(
+	'ai_chat',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		userId: ownerId(),
+		title: text('title').notNull(),
+		createdAt: instant('created_at').notNull().defaultNow(),
+		updatedAt: instant('updated_at')
+			.notNull()
+			.defaultNow()
+			.$onUpdate(() => new Date())
+	},
+	(table) => [index('ai_chat_user_updated_idx').on(table.userId, table.updatedAt.desc())]
+);
+
+export const aiChatMessage = pgTable(
+	'ai_chat_message',
+	{
+		id: text('id').primaryKey(),
+		chatId: uuid('chat_id')
+			.notNull()
+			.references(() => aiChat.id, { onDelete: 'cascade' }),
+		role: text('role').notNull(),
+		parts: jsonb('parts').$type<unknown[]>().notNull(),
+		createdAt: instant('created_at')
+			.notNull()
+			.default(sql`clock_timestamp()`)
+	},
+	(table) => [
+		index('ai_chat_message_chat_created_idx').on(table.chatId, table.createdAt),
+		check('ai_chat_message_role_check', sql`${table.role} in ('user', 'assistant')`)
+	]
+);
+
+// ---------------------------------------------------------------------------
 // Google Health (optional integration)
 // ---------------------------------------------------------------------------
 

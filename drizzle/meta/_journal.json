@@ -43,6 +43,13 @@
       "when": 1794845267165,
       "tag": "0005_walking_speed",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797882926251,
+      "tag": "0006_bitter_midnight",
+      "breakpoints": true
     }
   ]
 }

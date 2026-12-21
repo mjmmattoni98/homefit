@@ -23,11 +23,18 @@ describe('loadAiConfig', () => {
 
 	it('disables AI without loading the SDK when the Gateway API key is empty', () => {
 		expect(sdk.loads).toBe(0);
-		expect(loadAiConfig({ AI_GATEWAY_API_KEY: '', HOMEFIT_AI_MODEL: '' })).toBeNull();
+		expect(
+			loadAiConfig({
+				AI_GATEWAY_API_KEY: '',
+				HOMEFIT_AI_MODEL: '',
+				HOMEFIT_AI_DAILY_LIMIT: 50
+			})
+		).toBeNull();
 		expect(
 			loadAiConfig({
 				AI_GATEWAY_API_KEY: '   ',
-				HOMEFIT_AI_MODEL: 'openai/gpt-6-astra'
+				HOMEFIT_AI_MODEL: 'openai/gpt-6-astra',
+				HOMEFIT_AI_DAILY_LIMIT: 50
 			})
 		).toBeNull();
 		expect(sdk.loads).toBe(0);
@@ -37,9 +44,11 @@ describe('loadAiConfig', () => {
 	it('loads the SDK lazily, trims the API key, and uses the default model', async () => {
 		const config = loadAiConfig({
 			AI_GATEWAY_API_KEY: '  test-gateway-key  ',
-			HOMEFIT_AI_MODEL: ''
+			HOMEFIT_AI_MODEL: '',
+			HOMEFIT_AI_DAILY_LIMIT: 50
 		});
 		expect(config?.modelId).toBe(DEFAULT_AI_MODEL);
+		expect(config?.dailyLimit).toBe(50);
 		expect(createGateway).not.toHaveBeenCalled();
 
 		const model = await config?.getModel();
@@ -56,9 +65,11 @@ describe('loadAiConfig', () => {
 	it('uses a configured Gateway model identifier', async () => {
 		const config = loadAiConfig({
 			AI_GATEWAY_API_KEY: 'test-gateway-key',
-			HOMEFIT_AI_MODEL: ' openai/gpt-6-astra '
+			HOMEFIT_AI_MODEL: ' openai/gpt-6-astra ',
+			HOMEFIT_AI_DAILY_LIMIT: 75
 		});
 		expect(config?.modelId).toBe('openai/gpt-6-astra');
+		expect(config?.dailyLimit).toBe(75);
 		const model = await config?.getModel();
 		expect(model?.modelId).toBe('openai/gpt-6-astra');
 		expect(model?.provider).toBe('gateway');
@@ -68,11 +79,29 @@ describe('loadAiConfig', () => {
 		'rejects malformed model identifier %j',
 		(model) => {
 			expect(() =>
-				loadAiConfig({ AI_GATEWAY_API_KEY: 'test-gateway-key', HOMEFIT_AI_MODEL: model })
+				loadAiConfig({
+					AI_GATEWAY_API_KEY: 'test-gateway-key',
+					HOMEFIT_AI_MODEL: model,
+					HOMEFIT_AI_DAILY_LIMIT: 50
+				})
 			).toThrow(/HOMEFIT_AI_MODEL/);
-			expect(() => loadAiConfig({ AI_GATEWAY_API_KEY: '', HOMEFIT_AI_MODEL: model })).toThrow(
-				/HOMEFIT_AI_MODEL/
-			);
+			expect(() =>
+				loadAiConfig({
+					AI_GATEWAY_API_KEY: '',
+					HOMEFIT_AI_MODEL: model,
+					HOMEFIT_AI_DAILY_LIMIT: 50
+				})
+			).toThrow(/HOMEFIT_AI_MODEL/);
 		}
 	);
+
+	it.each([0, 1.5, 10_001, Number.NaN])('rejects invalid daily limit %j', (dailyLimit) => {
+		expect(() =>
+			loadAiConfig({
+				AI_GATEWAY_API_KEY: 'test-gateway-key',
+				HOMEFIT_AI_MODEL: '',
+				HOMEFIT_AI_DAILY_LIMIT: dailyLimit
+			})
+		).toThrow(/HOMEFIT_AI_DAILY_LIMIT/);
+	});
 });

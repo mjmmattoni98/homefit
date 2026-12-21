@@ -13,7 +13,7 @@ it('upgrades a populated database without discarding historical duplicate workou
 		await cp(resolve('drizzle'), folder, { recursive: true });
 		const journalPath = resolve(folder, 'meta/_journal.json');
 		const journal = JSON.parse(await readFile(journalPath, 'utf8'));
-		journal.entries = journal.entries.slice(0, -1);
+		journal.entries = journal.entries.slice(0, -2);
 		await writeFile(journalPath, JSON.stringify(journal));
 		const db = drizzle(client);
 		await migrate(db, { migrationsFolder: folder });
@@ -45,6 +45,47 @@ it('upgrades a populated database without discarding historical duplicate workou
 			{ name: 'Cinta de andar', tracks_speed: true },
 			{ name: 'Push-ups', tracks_speed: false }
 		]);
+		await client.exec(`
+			INSERT INTO ai_settings (user_id, enabled, locale)
+				VALUES ('synthetic-owner', true, 'en');
+			INSERT INTO ai_usage (user_id, day, count)
+				VALUES ('synthetic-owner', '2026-01-01', 2);
+			INSERT INTO ai_insight (user_id, kind, subject, content, fingerprint, locale, model)
+				VALUES (
+					'synthetic-owner', 'weekly', '2025-12-29', '{"headline":"A useful week"}',
+					'abc123', 'en', 'test/model'
+				);
+			INSERT INTO ai_chat (id, user_id, title)
+				VALUES ('00000000-0000-4000-8000-000000000001', 'synthetic-owner', 'A question');
+			INSERT INTO ai_chat_message (id, chat_id, role, parts)
+				VALUES (
+					'message-1', '00000000-0000-4000-8000-000000000001', 'user',
+					'[{"type":"text","text":"How did I sleep?"}]'
+				);
+		`);
+		expect(
+			await client.query<{ count: number }>(
+				`SELECT
+					(SELECT count(*) FROM ai_settings)::int +
+					(SELECT count(*) FROM ai_usage)::int +
+					(SELECT count(*) FROM ai_insight)::int +
+					(SELECT count(*) FROM ai_chat)::int +
+					(SELECT count(*) FROM ai_chat_message)::int AS count`
+			)
+		).toMatchObject({ rows: [{ count: 5 }] });
+		await client.exec(`DELETE FROM "user" WHERE id = 'synthetic-owner'`);
+		expect(
+			(
+				await client.query<{ count: number }>(
+					`SELECT
+						(SELECT count(*) FROM ai_settings)::int +
+						(SELECT count(*) FROM ai_usage)::int +
+						(SELECT count(*) FROM ai_insight)::int +
+						(SELECT count(*) FROM ai_chat)::int +
+						(SELECT count(*) FROM ai_chat_message)::int AS count`
+				)
+			).rows[0].count
+		).toBe(0);
 	} finally {
 		await client.close();
 		await rm(folder, { recursive: true, force: true });

@@ -47,8 +47,8 @@ describe('daily goal settings', () => {
 
 		expect(await listGoals(db, user, MONDAY)).toEqual({
 			goals: [
-				{ id: walk, name: 'Walking pad', unit: 'minutes', target: 60 },
-				{ id: push, name: 'Push-ups', unit: 'reps', target: 100 }
+				{ id: walk, name: 'Walking pad', unit: 'minutes', target: 60, tracksSpeed: false },
+				{ id: push, name: 'Push-ups', unit: 'reps', target: 100, tracksSpeed: false }
 			],
 			weekdays: WORKWEEK_MASK
 		});
@@ -76,7 +76,7 @@ describe('daily goal settings', () => {
 			['2026-11-04', 120]
 		]);
 		expect((await listGoals(db, user, '2026-11-04')).goals).toEqual([
-			{ id: goal, name: 'Diamond push-ups', unit: 'reps', target: 120 }
+			{ id: goal, name: 'Diamond push-ups', unit: 'reps', target: 120, tracksSpeed: false }
 		]);
 	});
 
@@ -274,5 +274,91 @@ describe('daily goal entries', () => {
 		]);
 		expect(history.currentStreak).toBe(2);
 		expect(history.bestStreak).toBe(2);
+	});
+
+	it('sums distance from each bout speed and prefills the latest one', async () => {
+		const { db } = database;
+		const user = await createUser(db);
+		const walk = await createGoal(db, user, MONDAY, {
+			name: 'Walking pad',
+			unit: 'minutes',
+			target: 60,
+			tracksSpeed: true
+		});
+		const day = '2026-11-03';
+
+		await addEntry(db, user, day, { goalId: walk, day: MONDAY, amount: 30, speedKmh: 3 });
+		await addEntry(db, user, day, { goalId: walk, day, amount: 10, speedKmh: 3.5 });
+		await addEntry(db, user, day, { goalId: walk, day, amount: 15, speedKmh: 4 });
+
+		let view = await loadGoalDay(db, user, day, day);
+		expect(view.goals[0]).toMatchObject({
+			total: 25,
+			tracksSpeed: true,
+			lastSpeedKmh: 4,
+			entries: [
+				{ amount: 10, speedKmh: 3.5 },
+				{ amount: 15, speedKmh: 4 }
+			]
+		});
+		// 10 min at 3.5 km/h + 15 min at 4 km/h.
+		expect(view.goals[0].distanceKm).toBeCloseTo((10 * 3.5) / 60 + (15 * 4) / 60, 10);
+
+		await undoLastEntry(db, user, { goalId: walk, day });
+		view = await loadGoalDay(db, user, day, day);
+		expect(view.goals[0].distanceKm).toBeCloseTo((10 * 3.5) / 60, 10);
+		expect(view.goals[0].lastSpeedKmh).toBe(3.5);
+
+		await updateGoal(db, user, day, walk, { tracksSpeed: false });
+		view = await loadGoalDay(db, user, day, day);
+		expect(view.goals[0]).toMatchObject({
+			tracksSpeed: false,
+			distanceKm: null,
+			lastSpeedKmh: null
+		});
+
+		await updateGoal(db, user, day, walk, { tracksSpeed: true });
+		view = await loadGoalDay(db, user, day, day);
+		expect(view.goals[0].distanceKm).toBeCloseTo((10 * 3.5) / 60, 10);
+		expect((await listGoals(db, user, day)).goals[0].tracksSpeed).toBe(true);
+	});
+
+	it('requires a tenth-of-a-km/h speed only while tracking is on', async () => {
+		const { db } = database;
+		const user = await createUser(db);
+		const walk = await createGoal(db, user, MONDAY, {
+			name: 'Walking pad',
+			unit: 'minutes',
+			target: 60,
+			tracksSpeed: true
+		});
+		const push = await createGoal(db, user, MONDAY, {
+			name: 'Push-ups',
+			unit: 'reps',
+			target: 10,
+			tracksSpeed: true
+		});
+
+		await expect(
+			addEntry(db, user, MONDAY, { goalId: walk, day: MONDAY, amount: 10 })
+		).rejects.toMatchObject({
+			code: 'invalid-speed'
+		});
+		await expect(
+			addEntry(db, user, MONDAY, { goalId: walk, day: MONDAY, amount: 10, speedKmh: 3.55 })
+		).rejects.toMatchObject({ code: 'invalid-speed' });
+		await expect(
+			addEntry(db, user, MONDAY, { goalId: push, day: MONDAY, amount: 5, speedKmh: 4 })
+		).rejects.toMatchObject({ code: 'invalid-speed' });
+		await expect(updateGoal(db, user, MONDAY, push, { tracksSpeed: true })).rejects.toMatchObject({
+			code: 'invalid-speed'
+		});
+
+		await addEntry(db, user, MONDAY, { goalId: push, day: MONDAY, amount: 5 });
+		expect((await loadGoalDay(db, user, MONDAY, MONDAY)).goals[1]).toMatchObject({
+			total: 5,
+			tracksSpeed: false,
+			distanceKm: null
+		});
 	});
 });

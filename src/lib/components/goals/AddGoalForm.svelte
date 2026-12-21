@@ -18,6 +18,7 @@
 	let name = $state('');
 	let unit = $state<GoalUnit>('reps');
 	let target = $state<number | null>(null);
+	let tracksSpeed = $state(false);
 
 	const trimmed = $derived(name.trim());
 	const valid = $derived(
@@ -32,9 +33,17 @@
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		if (!valid || target === null) return;
-		if (await onadd({ name: trimmed, unit, target })) {
+		if (
+			await onadd({
+				name: trimmed,
+				unit,
+				target,
+				...(unit === 'minutes' && tracksSpeed ? { tracksSpeed: true } : {})
+			})
+		) {
 			name = '';
 			target = null;
+			tracksSpeed = false;
 		}
 	}
 </script>
@@ -57,13 +66,25 @@
 							: 'border-rule-2 text-ink-2 hover:border-field-edge hover:text-foreground'
 					)}
 					aria-pressed={unit === option}
-					onclick={() => (unit = option)}
+					onclick={() => {
+						unit = option;
+						if (option !== 'minutes') tracksSpeed = false;
+					}}
 				>
 					{unitName(option)}
 				</button>
 			{/each}
 		</div>
 	</div>
+	{#if unit === 'minutes'}
+		<label class="flex items-start gap-2 text-sm text-ink-2">
+			<input type="checkbox" class="mt-0.5 size-4 accent-sun" bind:checked={tracksSpeed} />
+			<span class="flex flex-col gap-0.5">
+				{m.goals_track_speed()}
+				<span class="text-xs text-ink-3">{m.goals_track_speed_hint()}</span>
+			</span>
+		</label>
+	{/if}
 	<label class="flex flex-col gap-1 text-xs text-ink-3">
 		{m.goals_target()}
 		<Input type="number" min="1" max={MAX_AMOUNT} step="1" bind:value={target} class="h-9" />

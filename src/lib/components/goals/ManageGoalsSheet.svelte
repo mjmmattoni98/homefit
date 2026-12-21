@@ -92,6 +92,8 @@
 									void run(() => updateGoal({ goalId: goal.id, ...changes }).updates(...views))}
 								onmove={(offset) => move(index, offset)}
 								onarchive={() => void run(() => archiveGoal(goal.id).updates(...views))}
+								ontracks={(tracksSpeed) =>
+									void run(() => updateGoal({ goalId: goal.id, tracksSpeed }).updates(...views))}
 							/>
 						{/each}
 					</ul>

@@ -16,10 +16,12 @@
 	} = $props();
 
 	let nextKey = 3;
-	let drafts = $state<{ key: number; name: string; unit: GoalUnit; target: number | null }[]>([
-		{ key: 0, name: m.goals_suggest_walking(), unit: 'minutes', target: 60 },
-		{ key: 1, name: m.goals_suggest_pushups(), unit: 'reps', target: 100 },
-		{ key: 2, name: m.goals_suggest_plank(), unit: 'seconds', target: 120 }
+	let drafts = $state<
+		{ key: number; name: string; unit: GoalUnit; target: number | null; tracksSpeed: boolean }[]
+	>([
+		{ key: 0, name: m.goals_suggest_walking(), unit: 'minutes', target: 60, tracksSpeed: true },
+		{ key: 1, name: m.goals_suggest_pushups(), unit: 'reps', target: 100, tracksSpeed: false },
+		{ key: 2, name: m.goals_suggest_plank(), unit: 'seconds', target: 120, tracksSpeed: false }
 	]);
 	let weekdays = $state(WORKWEEK_MASK);
 
@@ -37,7 +39,7 @@
 	);
 
 	function addDraft(unit: GoalUnit) {
-		drafts.push({ key: nextKey++, name: '', unit, target: null });
+		drafts.push({ key: nextKey++, name: '', unit, target: null, tracksSpeed: false });
 	}
 
 	function save(event: SubmitEvent) {
@@ -47,7 +49,8 @@
 			drafts.map((draft) => ({
 				name: draft.name.trim(),
 				unit: draft.unit,
-				target: draft.target ?? 0
+				target: draft.target ?? 0,
+				...(draft.unit === 'minutes' && draft.tracksSpeed ? { tracksSpeed: true } : {})
 			})),
 			weekdays
 		);
@@ -58,7 +61,7 @@
 	<p class="text-sm text-ink-2">{m.goals_setup_intro()}</p>
 	<ul class="flex flex-col gap-3">
 		{#each drafts as draft, index (draft.key)}
-			<li class="flex items-end gap-2">
+			<li class="flex flex-wrap items-end gap-2">
 				<label class="flex min-w-0 flex-1 flex-col gap-1 text-xs text-ink-3">
 					{m.goals_name()}
 					<Input bind:value={draft.name} maxlength={100} class="h-9" />
@@ -74,6 +77,12 @@
 						class="h-9"
 					/>
 				</label>
+				{#if draft.unit === 'minutes'}
+					<label class="flex h-9 items-center gap-2 text-xs text-ink-2">
+						<input type="checkbox" class="size-4 accent-sun" bind:checked={draft.tracksSpeed} />
+						{m.goals_track_speed()}
+					</label>
+				{/if}
 				<Button
 					variant="ghost"
 					size="icon"

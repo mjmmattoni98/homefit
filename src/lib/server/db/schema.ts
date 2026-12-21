@@ -138,6 +138,8 @@ export const dailyGoal = pgTable(
 		name: text('name').notNull(),
 		unit: text('unit').$type<GoalUnit>().notNull(),
 		sortOrder: integer('sort_order').notNull(),
+		// Minute goals can record a speed with each entry and show the distance.
+		tracksSpeed: boolean('tracks_speed').notNull().default(false),
 		// The goal stops counting from this local day onward; earlier days keep it.
 		archivedOn: localDay('archived_on'),
 		createdAt: instant('created_at').notNull().defaultNow()
@@ -189,6 +191,8 @@ export const dailyGoalEntry = pgTable(
 		userId: ownerId(),
 		day: localDay('day').notNull(),
 		amount: integer('amount').notNull(),
+		// Tenths of a km/h for this bout. Null when the goal was not tracking speed.
+		speedTenths: integer('speed_tenths'),
 		// clock_timestamp() differs per statement, so undo always finds the newest entry.
 		createdAt: instant('created_at')
 			.notNull()
@@ -197,7 +201,14 @@ export const dailyGoalEntry = pgTable(
 	(table) => [
 		index('daily_goal_entry_user_day_idx').on(table.userId, table.day),
 		index('daily_goal_entry_goal_day_created_idx').on(table.goalId, table.day, table.createdAt),
-		check('daily_goal_entry_amount_range', sql`${table.amount} between 1 and 10000`)
+		index('daily_goal_entry_user_goal_speed_idx')
+			.on(table.userId, table.goalId, table.createdAt.desc(), table.id.desc())
+			.where(sql`${table.speedTenths} is not null`),
+		check('daily_goal_entry_amount_range', sql`${table.amount} between 1 and 10000`),
+		check(
+			'daily_goal_entry_speed_tenths',
+			sql`${table.speedTenths} is null or ${table.speedTenths} between 1 and 200`
+		)
 	]
 );
 

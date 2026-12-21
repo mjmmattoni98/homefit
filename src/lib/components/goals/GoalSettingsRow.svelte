@@ -7,6 +7,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 	import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import { cn } from '#lib/utils.js';
 	import { unitLabel } from './labels.js';
 
 	let {
@@ -16,7 +18,8 @@
 		pending = false,
 		onsave,
 		onmove,
-		onarchive
+		onarchive,
+		ontracks
 	}: {
 		goal: GoalSettingsItem;
 		first: boolean;
@@ -25,6 +28,7 @@
 		onsave: (changes: { name?: string; target?: number }) => void;
 		onmove: (offset: -1 | 1) => void;
 		onarchive: () => void;
+		ontracks: (tracksSpeed: boolean) => void;
 	} = $props();
 
 	// Editable copies that reset whenever the saved goal changes.
@@ -68,6 +72,31 @@
 			</Button>
 		{/if}
 	</form>
+	{#if goal.unit === 'minutes'}
+		<button
+			type="button"
+			class="flex items-start gap-2 text-left text-sm text-ink-2 disabled:opacity-55"
+			aria-pressed={goal.tracksSpeed}
+			disabled={pending}
+			onclick={() => ontracks(!goal.tracksSpeed)}
+		>
+			<span
+				class={cn(
+					'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[4px] border',
+					goal.tracksSpeed ? 'border-sun bg-sun text-white' : 'border-rule-2 bg-transparent'
+				)}
+				aria-hidden="true"
+			>
+				{#if goal.tracksSpeed}
+					<CheckIcon class="size-3" />
+				{/if}
+			</span>
+			<span class="flex flex-col gap-0.5">
+				{m.goals_track_speed()}
+				<span class="text-xs text-ink-3">{m.goals_track_speed_hint()}</span>
+			</span>
+		</button>
+	{/if}
 	<div class="flex items-center gap-1">
 		<Button
 			variant="ghost"

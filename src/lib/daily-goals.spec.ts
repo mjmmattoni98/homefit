@@ -6,6 +6,8 @@ import {
 	scheduleOn,
 	summarizeHistory,
 	targetOn,
+	toSpeedTenths,
+	walkedKm,
 	weekdayIndex,
 	type DayTotals,
 	type GoalRules,
@@ -27,6 +29,27 @@ const walk: GoalRules = {
 	targets: [{ effectiveFrom: '2026-10-01', target: 60 }]
 };
 const totals = (entries: Record<string, number>): DayTotals => new Map(Object.entries(entries));
+
+describe('walked distance', () => {
+	it('accepts speeds from 0.1 to 20 km/h in tenths', () => {
+		expect(toSpeedTenths(0.1)).toBe(1);
+		expect(toSpeedTenths(3.5)).toBe(35);
+		expect(toSpeedTenths(20)).toBe(200);
+		expect(toSpeedTenths(0)).toBeNull();
+		expect(toSpeedTenths(3.55)).toBeNull();
+		expect(toSpeedTenths(20.1)).toBeNull();
+	});
+
+	it('sums each bout and ignores entries with no speed', () => {
+		expect(
+			walkedKm([
+				{ amount: 20, speedTenths: null },
+				{ amount: 10, speedTenths: 35 },
+				{ amount: 15, speedTenths: 40 }
+			])
+		).toBeCloseTo((10 * 3.5) / 60 + (15 * 4) / 60, 10);
+	});
+});
 
 describe('weekdayIndex', () => {
 	it('counts from Monday', () => {

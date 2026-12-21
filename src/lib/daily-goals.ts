@@ -17,15 +17,44 @@ export const QUICK_AMOUNTS: Record<GoalUnit, readonly number[]> = {
 
 /** Largest target or single entry, in the goal's unit. */
 export const MAX_AMOUNT = 10_000;
-/** Days in the history strip: twelve weeks ending today. */
-export const HISTORY_DAYS = 84;
-/** Monday to Friday; bit 0 is Monday. */
-export const WORKWEEK_MASK = 0b0011111;
+/** Walking speed is stored in tenths of a km/h, from 0.1 to 20. */
+export const MIN_SPEED_KMH = 0.1;
+export const MAX_SPEED_KMH = 20;
 
 export interface NewGoal {
 	name: string;
 	unit: GoalUnit;
 	target: number;
+	/** Minute goals only. Each entry then stores the speed it was walked at. */
+	tracksSpeed?: boolean;
+}
+/** Days in the history strip: twelve weeks ending today. */
+export const HISTORY_DAYS = 84;
+/** Monday to Friday; bit 0 is Monday. */
+export const WORKWEEK_MASK = 0b0011111;
+
+/** Tenths of a km/h, or null when `kmh` is outside 0.1–20 or not a tenth. */
+export function toSpeedTenths(kmh: number): number | null {
+	if (!Number.isFinite(kmh)) return null;
+	const tenths = Math.round(kmh * 10);
+	if (tenths < MIN_SPEED_KMH * 10 || tenths > MAX_SPEED_KMH * 10) return null;
+	// Reject 3.55 and other values that are not a single decimal place.
+	if (Math.abs(kmh - tenths / 10) > 0.001) return null;
+	return tenths;
+}
+
+/**
+ * Kilometers walked. `speedTenths` is tenths of a km/h (35 is 3.5). Entries with no speed
+ * contribute nothing: distance = Σ minutes × km/h / 60.
+ */
+export function walkedKm(
+	entries: readonly { amount: number; speedTenths: number | null }[]
+): number {
+	let weighted = 0;
+	for (const entry of entries) {
+		if (entry.speedTenths !== null) weighted += entry.amount * entry.speedTenths;
+	}
+	return weighted / 600;
 }
 
 export type DayStatus = 'done' | 'missed' | 'in-progress' | 'rest';

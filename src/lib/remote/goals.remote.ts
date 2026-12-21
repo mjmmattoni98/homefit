@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 import { error } from '@sveltejs/kit';
 import { command, getRequestEvent, query, requested } from '$app/server';
-import { GOAL_UNITS, HISTORY_DAYS, MAX_AMOUNT } from '#lib/daily-goals.js';
+import { GOAL_UNITS, HISTORY_DAYS, MAX_AMOUNT, toSpeedTenths } from '#lib/daily-goals.js';
 import { dayFromNumber, dayNumber } from '#lib/days.js';
 import { localDate, resolveTimeZone } from '#lib/server/dashboard.js';
 import { db } from '#lib/server/db/index.js';
@@ -15,6 +15,13 @@ const day = v.pipe(
 	v.check((value) => dayFromNumber(dayNumber(value)) === value, 'Invalid date')
 );
 const amount = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_AMOUNT));
+const speedKmh = v.pipe(
+	v.number(),
+	v.check(
+		(value) => toSpeedTenths(value) !== null,
+		'Speed must be from 0.1 to 20 km/h in steps of 0.1'
+	)
+);
 const goalName = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100));
 const goalId = v.pipe(v.string(), v.uuid());
 const weekdays = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(127));
@@ -65,7 +72,12 @@ export const getGoals = query(async () => {
 });
 
 export const createGoal = command(
-	v.object({ name: goalName, unit: v.picklist(GOAL_UNITS), target: amount }),
+	v.object({
+		name: goalName,
+		unit: v.picklist(GOAL_UNITS),
+		target: amount,
+		tracksSpeed: v.optional(v.boolean())
+	}),
 	async (input) => {
 		const { userId, today } = context();
 		const id = await guarded(() => goals.createGoal(db, userId, today, input));
@@ -75,7 +87,12 @@ export const createGoal = command(
 );
 
 export const updateGoal = command(
-	v.object({ goalId, name: v.optional(goalName), target: v.optional(amount) }),
+	v.object({
+		goalId,
+		name: v.optional(goalName),
+		target: v.optional(amount),
+		tracksSpeed: v.optional(v.boolean())
+	}),
 	async ({ goalId: id, ...changes }) => {
 		const { userId, today } = context();
 		await guarded(() => goals.updateGoal(db, userId, today, id, changes));
@@ -101,11 +118,14 @@ export const setSchedule = command(weekdays, async (mask) => {
 	await refreshGoalViews();
 });
 
-export const addEntry = command(v.object({ goalId, day, amount }), async (input) => {
-	const { userId, today } = context();
-	await guarded(() => goals.addEntry(db, userId, today, input));
-	await refreshGoalViews();
-});
+export const addEntry = command(
+	v.object({ goalId, day, amount, speedKmh: v.optional(speedKmh) }),
+	async (input) => {
+		const { userId, today } = context();
+		await guarded(() => goals.addEntry(db, userId, today, input));
+		await refreshGoalViews();
+	}
+);
 
 export const undoLastEntry = command(v.object({ goalId, day }), async (input) => {
 	const { userId } = context();

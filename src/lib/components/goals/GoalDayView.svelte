@@ -96,9 +96,9 @@
 		}
 	}
 
-	function add(goalId: string, entryDay: string, amount: number) {
+	function add(goalId: string, entryDay: string, entry: { amount: number; speedKmh?: number }) {
 		void write(goalId, () =>
-			addEntry({ goalId, day: entryDay, amount }).updates(getGoalDay, getGoalHistory)
+			addEntry({ goalId, day: entryDay, ...entry }).updates(getGoalDay, getGoalHistory)
 		);
 	}
 
@@ -205,7 +205,7 @@
 			<GoalCard
 				{goal}
 				pending={pendingGoal === goal.id}
-				onadd={(amount) => add(goal.id, goalDay.day, amount)}
+				onadd={(entry) => add(goal.id, goalDay.day, entry)}
 				onundo={() => undo(goal.id, goalDay.day)}
 			/>
 		{:else}

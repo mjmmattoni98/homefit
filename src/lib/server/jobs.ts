@@ -1,4 +1,6 @@
 import { PgBoss, type Job } from 'pg-boss';
+import type { AiConfig } from './ai/config';
+import { runWeeklyAiJob } from './ai/weekly';
 import type { Database } from './db/types';
 import type { GoogleHealthConfig } from './google-health/config';
 import { deleteConnectionDataBatch, findPendingDeletions } from './google-health/connection';
@@ -12,7 +14,8 @@ const QUEUE = {
 	delete: 'google-health-delete',
 	dispatch: 'google-health-dispatch',
 	reconcile: 'google-health-reconcile',
-	cleanup: 'google-health-cleanup'
+	cleanup: 'google-health-cleanup',
+	aiWeekly: 'ai-weekly'
 } as const;
 
 const DELETE_BUDGET_MS = 60_000;
@@ -24,14 +27,15 @@ let boss: PgBoss | null = null;
 export interface JobsOptions {
 	connectionString: string;
 	db: Database;
-	googleHealth: GoogleHealthConfig;
+	googleHealth: GoogleHealthConfig | null;
+	ai: AiConfig | null;
 	/** Process jobs in this instance. When false, the instance only enqueues work. */
 	worker: boolean;
 }
 
-/** Starts the Postgres-backed job queue that drives the Google Health integration. */
+/** Starts the Postgres-backed queues for whichever optional integrations are configured. */
 export async function startJobs(options: JobsOptions): Promise<void> {
-	if (boss !== null) return;
+	if (boss !== null || (options.googleHealth === null && options.ai === null)) return;
 	const instance = new PgBoss({
 		connectionString: options.connectionString,
 		schema: 'pgboss',
@@ -42,28 +46,53 @@ export async function startJobs(options: JobsOptions): Promise<void> {
 	});
 	instance.on('error', (error) => console.error('[jobs]', error));
 	await instance.start();
-	// One queued and one active sync job per connection: a request that arrives while a job runs
-	// is picked up by the queued one, which sees every cursor queued in the meantime.
-	await instance.createQueue(QUEUE.sync, { policy: 'stately', expireInSeconds: 15 * 60 });
-	await instance.createQueue(QUEUE.delete, { policy: 'stately' });
-	await instance.createQueue(QUEUE.webhook);
-	for (const name of [QUEUE.dispatch, QUEUE.reconcile, QUEUE.cleanup]) {
-		await instance.createQueue(name, { policy: 'singleton' });
+	if (options.googleHealth !== null) {
+		// One queued and one active sync job per connection: a request that arrives while a job runs
+		// is picked up by the queued one, which sees every cursor queued in the meantime.
+		await instance.createQueue(QUEUE.sync, { policy: 'stately', expireInSeconds: 15 * 60 });
+		await instance.createQueue(QUEUE.delete, { policy: 'stately' });
+		await instance.createQueue(QUEUE.webhook);
+		for (const name of [QUEUE.dispatch, QUEUE.reconcile, QUEUE.cleanup]) {
+			await instance.createQueue(name, { policy: 'singleton' });
+		}
+		await instance.updateQueue(QUEUE.sync, {
+			retryLimit: 3,
+			retryDelay: 30,
+			retryBackoff: true
+		});
+		await instance.updateQueue(QUEUE.delete, {
+			retryLimit: 10,
+			retryDelay: 10,
+			retryBackoff: true
+		});
+		// Signing keys may be briefly unavailable. Google never resends an acknowledged delivery, so
+		// once these retries run out the dispatcher resumes it until the retention horizon.
+		await instance.updateQueue(QUEUE.webhook, {
+			retryLimit: 16,
+			retryDelay: 30,
+			retryBackoff: true,
+			retryDelayMax: 60 * 60
+		});
 	}
-	await instance.updateQueue(QUEUE.sync, { retryLimit: 3, retryDelay: 30, retryBackoff: true });
-	await instance.updateQueue(QUEUE.delete, { retryLimit: 10, retryDelay: 10, retryBackoff: true });
-	// Signing keys may be briefly unavailable. Google never resends an acknowledged delivery, so
-	// once these retries run out the dispatcher resumes it until the retention horizon.
-	await instance.updateQueue(QUEUE.webhook, {
-		retryLimit: 16,
-		retryDelay: 30,
-		retryBackoff: true,
-		retryDelayMax: 60 * 60
-	});
+	if (options.ai !== null) await instance.createQueue(QUEUE.aiWeekly, { policy: 'singleton' });
 	boss = instance;
 	if (!options.worker) return;
 
-	const { db, googleHealth: config } = options;
+	const { db } = options;
+	const ai = options.ai;
+	if (ai !== null) {
+		await instance.schedule(QUEUE.aiWeekly, '5 * * * *');
+		await instance.work(
+			QUEUE.aiWeekly,
+			{ pollingIntervalSeconds: SCHEDULED_POLL_INTERVAL_SECONDS },
+			async () => {
+				const result = await runWeeklyAiJob(db, ai);
+				console.info('[jobs] AI weekly summary', result);
+			}
+		);
+	}
+	const config = options.googleHealth;
+	if (config === null) return;
 	await instance.schedule(QUEUE.dispatch, '* * * * *');
 	await instance.schedule(QUEUE.reconcile, '15 3 * * *');
 	await instance.schedule(QUEUE.cleanup, '15 4 * * *');

@@ -6,7 +6,7 @@ import { BACKGROUND_JOBS, RUN_MIGRATIONS, ORIGIN } from '$app/env/private';
 import { getTextDirection } from '#lib/paraglide/runtime.js';
 import { paraglideMiddleware } from '#lib/paraglide/server.js';
 import { auth } from '#lib/server/auth.js';
-import { googleHealthConfig } from '#lib/server/config.js';
+import { aiConfig, googleHealthConfig } from '#lib/server/config.js';
 import { databaseUrl, db, pool } from '#lib/server/db/index.js';
 import { runMigrations } from '#lib/server/db/migrate.js';
 import { startJobs, stopJobs } from '#lib/server/jobs.js';
@@ -15,11 +15,12 @@ import { authEndpointRequests } from '#lib/server/rate-limit.js';
 export const init: ServerInit = async () => {
 	if (building) return;
 	if (RUN_MIGRATIONS) await runMigrations(pool);
-	if (googleHealthConfig !== null) {
+	if (googleHealthConfig !== null || aiConfig !== null) {
 		await startJobs({
 			connectionString: databaseUrl,
 			db,
 			googleHealth: googleHealthConfig,
+			ai: aiConfig,
 			worker: BACKGROUND_JOBS
 		});
 	}

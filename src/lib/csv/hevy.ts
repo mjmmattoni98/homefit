@@ -1,5 +1,10 @@
 import * as v from 'valibot';
-import { workoutSchema, type ParsedWorkout } from './hevy-schema';
+import {
+	MAX_WORKOUT_SETS,
+	workoutHeaderSchema,
+	workoutSetSchema,
+	type ParsedWorkout
+} from './hevy-schema';
 import { parseDelimited, toLocalTimestamp, toNumber } from './parse';
 
 export type { ParsedSet, ParsedWorkout } from './hevy-schema';
@@ -91,6 +96,15 @@ export function parseHevyCsv(text: string, timeZone = 'UTC'): ParsedWorkout[] {
 	}
 
 	const workouts = new Map<string, ParsedWorkout>();
+	// Every set of a workout repeats the same start/end strings, so memoize them across the file.
+	const timestampCache = new Map<string, number | undefined>();
+	const parseTimestamp = (raw: string | undefined): number | undefined => {
+		if (raw == null) return undefined;
+		if (timestampCache.has(raw)) return timestampCache.get(raw);
+		const parsed = toHevyTimestamp(raw, timeZone);
+		timestampCache.set(raw, parsed);
+		return parsed;
+	};
 
 	for (const [index, row] of rows.slice(1).entries()) {
 		const invalid = () => new Error(`Invalid Hevy data on CSV row ${index + 2}`);
@@ -100,27 +114,28 @@ export function parseHevyCsv(text: string, timeZone = 'UTC'): ParsedWorkout[] {
 			if (value === undefined && raw && raw !== '-' && raw !== '—') throw invalid();
 			return value;
 		};
-		const startTime = toHevyTimestamp(row[cStart], timeZone);
-		const endTime = toHevyTimestamp(row[cEnd], timeZone);
+		const startTime = parseTimestamp(row[cStart]);
+		const endTime = parseTimestamp(row[cEnd]);
 		const title = row[cTitle]?.trim();
 		if (startTime == null || endTime == null || !title) throw invalid();
 
 		const key = `${title}|${startTime}|${endTime}`;
 		let workout = workouts.get(key);
 		if (!workout) {
-			workout = {
+			const header = v.safeParse(workoutHeaderSchema, {
 				title,
 				startTime,
 				endTime,
-				description: emptyToUndefined(row[cDesc]),
-				sets: []
-			};
+				description: emptyToUndefined(row[cDesc])
+			});
+			if (!header.success) throw invalid();
+			workout = { ...header.output, sets: [] };
 			workouts.set(key, workout);
 		}
 
 		const exerciseTitle = row[cExercise]?.trim();
-		if (!exerciseTitle) throw invalid();
-		workout.sets.push({
+		if (!exerciseTitle || workout.sets.length >= MAX_WORKOUT_SETS) throw invalid();
+		const parsedSet = v.safeParse(workoutSetSchema, {
 			exerciseTitle,
 			setIndex: number(cSetIndex) ?? 0,
 			setType: row[cSetType]?.trim() || 'normal',
@@ -132,7 +147,8 @@ export function parseHevyCsv(text: string, timeZone = 'UTC'): ParsedWorkout[] {
 			supersetId: emptyToUndefined(row[cSuperset]),
 			exerciseNotes: emptyToUndefined(row[cExNotes])
 		});
-		if (!v.safeParse(workoutSchema, workout).success) throw invalid();
+		if (!parsedSet.success) throw invalid();
+		workout.sets.push(parsedSet.output);
 	}
 
 	return [...workouts.values()].sort((a, b) => a.startTime - b.startTime);

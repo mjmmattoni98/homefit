@@ -35,32 +35,71 @@ export interface ExerciseProgressionSummary {
 	annotated: AnnotatedSession[];
 }
 
-function sessionDateKey(startTime: number): string {
-	return new Date(startTime).toISOString().slice(0, 10);
+const DAY_MS = 86_400_000;
+const WEIGHT_LOOKBACK_DAYS = 45;
+const WEIGHT_LOOKAHEAD_DAYS = 7;
+
+interface IndexedScaleWeight {
+	ms: number;
+	weightKg: number;
+	index: number;
+}
+
+function sessionDayMs(startTime: number): number {
+	return Math.floor(startTime / DAY_MS) * DAY_MS;
+}
+
+function indexScaleWeights(
+	scaleWeights: readonly { day: string; weightKg: number }[]
+): IndexedScaleWeight[] {
+	const indexed: IndexedScaleWeight[] = [];
+	for (let index = 0; index < scaleWeights.length; index += 1) {
+		const entry = scaleWeights[index];
+		const ms = Date.parse(`${entry.day}T00:00:00Z`);
+		if (!Number.isFinite(ms)) continue;
+		indexed.push({ ms, weightKg: entry.weightKg, index });
+	}
+	return indexed.sort((a, b) => a.ms - b.ms || a.index - b.index);
+}
+
+function findScaleWeight(startTime: number, indexed: readonly IndexedScaleWeight[]): number | null {
+	if (indexed.length === 0) return null;
+	const sessionMs = sessionDayMs(startTime);
+	const minMs = sessionMs - WEIGHT_LOOKBACK_DAYS * DAY_MS;
+	const maxMs = sessionMs + WEIGHT_LOOKAHEAD_DAYS * DAY_MS;
+
+	let lo = 0;
+	let hi = indexed.length;
+	while (lo < hi) {
+		const mid = (lo + hi) >>> 1;
+		if (indexed[mid].ms < minMs) lo = mid + 1;
+		else hi = mid;
+	}
+
+	let best: { weightKg: number; distanceMs: number; index: number } | null = null;
+	for (let i = lo; i < indexed.length && indexed[i].ms <= maxMs; i += 1) {
+		const entry = indexed[i];
+		const distanceMs = Math.abs(sessionMs - entry.ms);
+		if (
+			best === null ||
+			distanceMs < best.distanceMs ||
+			(distanceMs === best.distanceMs && entry.index < best.index)
+		) {
+			best = { weightKg: entry.weightKg, distanceMs, index: entry.index };
+		}
+	}
+	return best?.weightKg ?? null;
 }
 
 /**
- * Picks the closest scale weight recorded on or up to 30 days before `startTime` (or within 7 days
+ * Picks the closest scale weight recorded on or up to 45 days before `startTime` (or within 7 days
  * after when the first weigh-in came slightly later).
  */
 export function matchScaleWeight(
 	startTime: number,
 	scaleWeights: readonly { day: string; weightKg: number }[]
 ): number | null {
-	if (scaleWeights.length === 0) return null;
-	const day = sessionDateKey(startTime);
-	let best: { weightKg: number; distanceDays: number } | null = null;
-	const sessionMs = Date.parse(`${day}T00:00:00Z`);
-	for (const entry of scaleWeights) {
-		const entryMs = Date.parse(`${entry.day}T00:00:00Z`);
-		const diffDays = (sessionMs - entryMs) / 86_400_000;
-		if (diffDays < -7 || diffDays > 45) continue;
-		const distanceDays = Math.abs(diffDays);
-		if (best === null || distanceDays < best.distanceDays) {
-			best = { weightKg: entry.weightKg, distanceDays };
-		}
-	}
-	return best?.weightKg ?? null;
+	return findScaleWeight(startTime, indexScaleWeights(scaleWeights));
 }
 
 /**
@@ -108,6 +147,8 @@ export function summarizeExerciseProgression(
 	let runningReps = 0;
 	let prCount = 0;
 
+	const indexedWeights = indexScaleWeights(scaleWeights);
+
 	const annotated: AnnotatedSession[] = sessions.map((session, index) => {
 		const isFirst = index === 0;
 		const isWeightPr = session.maxWeight > runningWeight && session.maxWeight > 0 && !isFirst;
@@ -144,7 +185,7 @@ export function summarizeExerciseProgression(
 			longestDuration = session;
 		}
 
-		const bodyweightKg = matchScaleWeight(session.startTime, scaleWeights);
+		const bodyweightKg = findScaleWeight(session.startTime, indexedWeights);
 		const relativeE1rm =
 			bodyweightKg !== null && bodyweightKg > 0 && session.e1rm > 0
 				? session.e1rm / bodyweightKg

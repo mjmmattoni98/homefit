@@ -43,12 +43,13 @@ export class KeysetUnavailableError extends Error {
 let cachedKeyset: { value: unknown; expiresAt: number } | null = null;
 let keysetRequest: Promise<unknown | null> | null = null;
 
+const textEncoder = new TextEncoder();
+
 /** Constant-time comparison of the received `Authorization` header with the configured value. */
 export function webhookAuthorizationMatches(received: string | null, expected: string): boolean {
 	if (received === null) return false;
-	const encoder = new TextEncoder();
-	const actualBytes = encoder.encode(received);
-	const expectedBytes = encoder.encode(expected);
+	const actualBytes = textEncoder.encode(received);
+	const expectedBytes = textEncoder.encode(expected);
 	if (
 		actualBytes.byteLength === 0 ||
 		actualBytes.byteLength > MAX_WEBHOOK_AUTHORIZATION_BYTES ||
@@ -216,7 +217,7 @@ export async function acceptDelivery(
 	signature: string
 ): Promise<{ deliveryId: string; created: boolean }> {
 	if (
-		new TextEncoder().encode(rawBody).byteLength > MAX_WEBHOOK_BODY_BYTES ||
+		textEncoder.encode(rawBody).byteLength > MAX_WEBHOOK_BODY_BYTES ||
 		signature.length === 0 ||
 		signature.length > MAX_WEBHOOK_SIGNATURE_LENGTH
 	) {

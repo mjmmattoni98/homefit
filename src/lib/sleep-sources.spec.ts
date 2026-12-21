@@ -124,4 +124,19 @@ describe('source availability in the selected period', () => {
 		expect(result.availability.sleepCycle.nights).toBe(0);
 		expect(result.points).toEqual([]);
 	});
+
+	it('breaks equal-overlap ties by input order and handles non-UTC time zones', () => {
+		// SC night spans 22:00..06:00 UTC (8h). Two GH nights overlap equally (2h each):
+		// first overlaps 22:00..00:00, second overlaps 04:00..06:00.
+		const sc = [scNight('2026-10-10', '2026-10-10T22:00:00Z', '2026-10-11T06:00:00Z', 420, 480)];
+		const gh = [
+			ghNight('2026-10-09', '2026-10-10T18:00:00Z', '2026-10-11T00:00:00Z', 300, 360),
+			ghNight('2026-10-11', '2026-10-11T04:00:00Z', '2026-10-11T10:00:00Z', 350, 360)
+		];
+		const result = compareSleepSources(sc, gh, 'Europe/Madrid');
+		const matched = result.points.find((p) => p.night === '2026-10-10');
+		expect(matched?.googleAsleepMin).toBe(300);
+		// 22:00 UTC in Madrid (CEST, UTC+2) is 00:00 local -> 360 min after 18:00.
+		expect(matched?.sleepCycleBedMinute).toBe(360);
+	});
 });

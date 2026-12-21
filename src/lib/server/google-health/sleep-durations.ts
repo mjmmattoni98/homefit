@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/types';
 import { healthDataPoint } from '../db/schema';
 
@@ -140,22 +140,22 @@ export async function backfillSleepDurations(db: Database): Promise<number> {
 			)
 			.limit(BACKFILL_BATCH);
 		if (rows.length === 0) return updated;
-		await db.transaction(async (tx) => {
-			for (const row of rows) {
-				const durations = googleSleepDurations(row.payload);
-				await tx
-					.update(healthDataPoint)
-					.set({
-						sleepInBedSeconds: durations.inBedSeconds,
-						sleepAwakeSeconds: durations.awakeSeconds,
-						sleepDeepSeconds: durations.deepSeconds,
-						sleepLightSeconds: durations.lightSeconds,
-						sleepRemSeconds: durations.remSeconds,
-						sleepDurationsParsed: true
-					})
-					.where(eq(healthDataPoint.id, row.id));
-			}
+		const values = rows.map((row) => {
+			const durations = googleSleepDurations(row.payload);
+			return sql`(${row.id}::uuid, ${durations.inBedSeconds}::float8, ${durations.awakeSeconds}::float8, ${durations.deepSeconds}::float8, ${durations.lightSeconds}::float8, ${durations.remSeconds}::float8)`;
 		});
+		await db.execute(sql`
+			update ${healthDataPoint} as h
+			set
+				sleep_in_bed_seconds = v.in_bed,
+				sleep_awake_seconds = v.awake,
+				sleep_deep_seconds = v.deep,
+				sleep_light_seconds = v.light,
+				sleep_rem_seconds = v.rem,
+				sleep_durations_parsed = true
+			from (values ${sql.join(values, sql`, `)}) as v(id, in_bed, awake, deep, light, rem)
+			where h.id = v.id
+		`);
 		updated += rows.length;
 	}
 }

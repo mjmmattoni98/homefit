@@ -122,6 +122,72 @@ function isMidUnit(cursor: Cursor): boolean {
 	);
 }
 
+function freshIncrementalCursor(
+	owner: CursorOwner,
+	requested: SyncWindow | null,
+	trigger: SyncTrigger
+) {
+	return {
+		status: 'queued' as const,
+		generation: owner.generation,
+		trigger,
+		pageToken: null,
+		windowStart: requested?.start ?? null,
+		windowEnd: requested?.end ?? null,
+		pendingWindowStart: null,
+		pendingWindowEnd: null,
+		pendingUnbounded: false,
+		pendingTrigger: null,
+		activeEpoch: null,
+		hadMalformed: false,
+		attempt: 0,
+		nextAttemptAt: null,
+		claimId: null,
+		claimExpiresAt: null
+	};
+}
+
+function incrementalCursorUpdate(
+	existing: Cursor,
+	owner: CursorOwner,
+	requested: SyncWindow | null,
+	trigger: SyncTrigger
+) {
+	const fresh = freshIncrementalCursor(owner, requested, trigger);
+	if (existing.generation !== owner.generation) return fresh;
+	if (isMidUnit(existing)) {
+		const unbounded = requested === null || existing.pendingUnbounded;
+		const pending =
+			unbounded || requested === null
+				? null
+				: existing.pendingWindowStart !== null && existing.pendingWindowEnd !== null
+					? mergeWindows(
+							{ start: existing.pendingWindowStart, end: existing.pendingWindowEnd },
+							requested
+						)
+					: requested;
+		return {
+			pendingUnbounded: unbounded,
+			pendingWindowStart: pending?.start ?? null,
+			pendingWindowEnd: pending?.end ?? null,
+			pendingTrigger: trigger
+		};
+	}
+	// Idle (queued, complete or failed): queue now, widening an already queued window.
+	const queuedWindow =
+		existing.status === 'queued' &&
+		requested !== null &&
+		existing.windowStart !== null &&
+		existing.windowEnd !== null
+			? mergeWindows({ start: existing.windowStart, end: existing.windowEnd }, requested)
+			: requested;
+	return {
+		...fresh,
+		windowStart: queuedWindow?.start ?? null,
+		windowEnd: queuedWindow?.end ?? null
+	};
+}
+
 /**
  * Queues incremental work for one metric. Requests arriving while the cursor is in the middle
  * of a unit of work are coalesced into a pending window that runs once the unit finishes.
@@ -145,77 +211,18 @@ export async function queueIncrementalWindow(
 			)
 		)
 		.for('update');
-	const fresh = {
-		status: 'queued' as const,
-		generation: owner.generation,
-		trigger,
-		pageToken: null,
-		windowStart: requested?.start ?? null,
-		windowEnd: requested?.end ?? null,
-		pendingWindowStart: null,
-		pendingWindowEnd: null,
-		pendingUnbounded: false,
-		pendingTrigger: null,
-		activeEpoch: null,
-		hadMalformed: false,
-		attempt: 0,
-		nextAttemptAt: null,
-		claimId: null,
-		claimExpiresAt: null
-	};
 	if (existing === undefined) {
 		await tx.insert(googleHealthSyncCursor).values({
 			connectionId: owner.connectionId,
 			dataType,
 			mode: 'incremental',
-			...fresh
+			...freshIncrementalCursor(owner, requested, trigger)
 		});
 		return;
 	}
-	if (existing.generation !== owner.generation) {
-		await tx
-			.update(googleHealthSyncCursor)
-			.set(fresh)
-			.where(eq(googleHealthSyncCursor.id, existing.id));
-		return;
-	}
-	if (isMidUnit(existing)) {
-		const unbounded = requested === null || existing.pendingUnbounded;
-		const pending =
-			unbounded || requested === null
-				? null
-				: existing.pendingWindowStart !== null && existing.pendingWindowEnd !== null
-					? mergeWindows(
-							{ start: existing.pendingWindowStart, end: existing.pendingWindowEnd },
-							requested
-						)
-					: requested;
-		await tx
-			.update(googleHealthSyncCursor)
-			.set({
-				pendingUnbounded: unbounded,
-				pendingWindowStart: pending?.start ?? null,
-				pendingWindowEnd: pending?.end ?? null,
-				pendingTrigger: trigger
-			})
-			.where(eq(googleHealthSyncCursor.id, existing.id));
-		return;
-	}
-	// Idle (queued, complete or failed): queue now, widening an already queued window.
-	const queuedWindow =
-		existing.status === 'queued' &&
-		requested !== null &&
-		existing.windowStart !== null &&
-		existing.windowEnd !== null
-			? mergeWindows({ start: existing.windowStart, end: existing.windowEnd }, requested)
-			: requested;
 	await tx
 		.update(googleHealthSyncCursor)
-		.set({
-			...fresh,
-			windowStart: queuedWindow?.start ?? null,
-			windowEnd: queuedWindow?.end ?? null
-		})
+		.set(incrementalCursorUpdate(existing, owner, requested, trigger))
 		.where(eq(googleHealthSyncCursor.id, existing.id));
 }
 
@@ -230,14 +237,48 @@ export async function queueReconciliation(
 	anchorMs: number
 ): Promise<number> {
 	const definitions = grantedDefinitions(owner.grantedScopes);
-	for (const definition of definitions) {
-		await queueIncrementalWindow(
-			tx,
-			owner,
-			definition.dataType,
-			reconciliationWindow(definition, anchorMs),
-			trigger
-		);
+	if (definitions.length > 0) {
+		const dataTypes = definitions.map((definition) => definition.dataType);
+		const existingRows = await tx
+			.select()
+			.from(googleHealthSyncCursor)
+			.where(
+				and(
+					eq(googleHealthSyncCursor.connectionId, owner.connectionId),
+					eq(googleHealthSyncCursor.mode, 'incremental'),
+					inArray(googleHealthSyncCursor.dataType, dataTypes)
+				)
+			)
+			.for('update');
+		const existingByType = new Map(existingRows.map((row) => [row.dataType, row]));
+		const inserts: (typeof googleHealthSyncCursor.$inferInsert)[] = [];
+		const updates: { id: string; set: ReturnType<typeof incrementalCursorUpdate> }[] = [];
+		for (const definition of definitions) {
+			const requested = reconciliationWindow(definition, anchorMs);
+			const existing = existingByType.get(definition.dataType);
+			if (existing === undefined) {
+				inserts.push({
+					connectionId: owner.connectionId,
+					dataType: definition.dataType,
+					mode: 'incremental',
+					...freshIncrementalCursor(owner, requested, trigger)
+				});
+			} else {
+				updates.push({
+					id: existing.id,
+					set: incrementalCursorUpdate(existing, owner, requested, trigger)
+				});
+			}
+		}
+		if (inserts.length > 0) {
+			await tx.insert(googleHealthSyncCursor).values(inserts);
+		}
+		for (const update of updates) {
+			await tx
+				.update(googleHealthSyncCursor)
+				.set(update.set)
+				.where(eq(googleHealthSyncCursor.id, update.id));
+		}
 	}
 	const revived = await tx
 		.update(googleHealthSyncCursor)

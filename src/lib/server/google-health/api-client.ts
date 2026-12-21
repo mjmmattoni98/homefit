@@ -188,8 +188,10 @@ function createRequestDeadline(): RequestDeadline {
 	};
 }
 
+const textEncoder = new TextEncoder();
+
 function encodedByteLength(value: string): number {
-	return new TextEncoder().encode(value).byteLength;
+	return textEncoder.encode(value).byteLength;
 }
 
 function assertRequestBounds(input: string, init: RequestInit): void {

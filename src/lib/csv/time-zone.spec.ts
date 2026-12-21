@@ -1,3 +1,4 @@
+import { Temporal } from '@js-temporal/polyfill';
 import { expect, it } from 'vitest';
 import { toLocalTimestamp } from './parse';
 
@@ -24,4 +25,20 @@ it('shifts DST gaps forward and chooses the first overlap instant', () => {
 	);
 	expect(toLocalTimestamp('2026-02-30 10:00', 'Europe/Madrid')).toBeUndefined();
 	expect(toLocalTimestamp('2026-01-01 10:00', 'Invalid/Zone')).toBeUndefined();
+});
+
+it('matches Temporal across a full year in northern, southern, and fixed-offset zones', () => {
+	const zones = ['UTC', 'Europe/Madrid', 'America/New_York', 'Pacific/Auckland', 'Asia/Tokyo'];
+	for (const zone of zones) {
+		for (let day = 0; day < 365; day += 1) {
+			const date = new Date(Date.UTC(2026, 0, 1 + day)).toISOString().slice(0, 10);
+			for (const time of ['00:15:00', '02:30:00', '18:45:00']) {
+				const input = `${date} ${time}`;
+				const expected = Temporal.PlainDateTime.from(`${date}T${time}`, {
+					overflow: 'reject'
+				}).toZonedDateTime(zone, { disambiguation: 'compatible' }).epochMilliseconds;
+				expect(toLocalTimestamp(input, zone), `${zone} ${input}`).toBe(expected);
+			}
+		}
+	}
 });

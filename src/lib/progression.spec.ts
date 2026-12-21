@@ -64,6 +64,21 @@ describe('progression analytics', () => {
 		).toBe(78.4);
 		expect(formatPaceMinPerKm(5.25)).toBe('5:15 /km');
 	});
+
+	it('preserves window bounds and input-order tie-breaking for indexed scale weights', () => {
+		const sessions = [
+			session('2026-10-15', 100, 5),
+			session('2026-12-10', 105, 5) // >45 days after Oct 17, should not match
+		];
+		// Unsorted weigh-ins, with Oct 17 (+2d) appearing before Oct 13 (-2d) in input order.
+		const weights = [
+			{ day: '2026-10-17', weightKg: 81 },
+			{ day: '2026-10-13', weightKg: 79 }
+		];
+		const summary = summarizeExerciseProgression(sessions, weights);
+		expect(summary.annotated[0].bodyweightKg).toBe(81);
+		expect(summary.annotated[1].bodyweightKg).toBeNull();
+	});
 });
 
 describe('compareHealthMetrics', () => {

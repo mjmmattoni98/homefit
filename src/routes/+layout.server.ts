@@ -5,7 +5,7 @@ import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = async ({ locals, cookies }) => ({
 	user: locals.user ? { name: locals.user.name, email: locals.user.email } : null,
-	signupEnabled: await isSignupEnabled(),
+	signupEnabled: await isSignupEnabled(locals.user !== undefined),
 	googleHealthEnabled: googleHealthConfig !== null,
 	timeZoneKnown: cookies.get(TIME_ZONE_COOKIE) !== undefined
 });

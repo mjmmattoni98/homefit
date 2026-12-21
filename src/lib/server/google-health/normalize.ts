@@ -6,6 +6,7 @@ const MAX_PAYLOAD_BYTES = 750 * 1024;
 const MAX_JSON_DEPTH = 128;
 const MAX_METADATA_LENGTH = 512;
 const ALL_SOURCES_FAMILY = 'users/me/dataSourceFamilies/all-sources';
+const textEncoder = new TextEncoder();
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 type PlainObject = Record<string, unknown>;
@@ -687,7 +688,7 @@ export function normalizeGooglePoint(
 	}
 
 	const payloadJson = canonicalJson(raw);
-	if (new TextEncoder().encode(payloadJson).byteLength > MAX_PAYLOAD_BYTES) {
+	if (textEncoder.encode(payloadJson).byteLength > MAX_PAYLOAD_BYTES) {
 		throw new Error('Google Health payload exceeds the 750 KiB storage limit');
 	}
 	const payloadDigest = sha256Base64Url(payloadJson);

@@ -152,11 +152,19 @@ export async function loadDashboard(
 	};
 }
 
+const resolvedTimeZones = new Map<string, string>();
+const localDateFormatters = new Map<string, Intl.DateTimeFormat>();
+
 /** The canonical IANA time zone named by `value`, or UTC when it is missing or unknown. */
 export function resolveTimeZone(value: string | undefined): string {
 	if (value === undefined || !/^[A-Za-z0-9_+\-/]{1,64}$/.test(value)) return 'UTC';
+	const cached = resolvedTimeZones.get(value);
+	if (cached !== undefined) return cached;
 	try {
-		return new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone;
+		const canonical = new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions()
+			.timeZone;
+		if (resolvedTimeZones.size < 1_000) resolvedTimeZones.set(value, canonical);
+		return canonical;
 	} catch {
 		return 'UTC';
 	}
@@ -164,13 +172,24 @@ export function resolveTimeZone(value: string | undefined): string {
 
 /** The calendar date in `timeZone` at `now`, `YYYY-MM-DD`. */
 export function localDate(timeZone: string, now: Date): string {
-	const parts = new Intl.DateTimeFormat('en-US', {
-		timeZone,
-		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit'
-	}).formatToParts(now);
-	const part = (type: Intl.DateTimeFormatPartTypes) =>
-		parts.find((item) => item.type === type)?.value;
-	return `${part('year')}-${part('month')}-${part('day')}`;
+	let formatter = localDateFormatters.get(timeZone);
+	if (formatter === undefined) {
+		formatter = new Intl.DateTimeFormat('en-US', {
+			timeZone,
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit'
+		});
+		if (localDateFormatters.size < 1_000) localDateFormatters.set(timeZone, formatter);
+	}
+	const parts = formatter.formatToParts(now);
+	let year = '';
+	let month = '';
+	let day = '';
+	for (const part of parts) {
+		if (part.type === 'year') year = part.value;
+		else if (part.type === 'month') month = part.value;
+		else if (part.type === 'day') day = part.value;
+	}
+	return `${year}-${month}-${day}`;
 }

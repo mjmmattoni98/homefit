@@ -7,7 +7,9 @@ const whole = v.pipe(nonnegative, v.integer());
 const text = (max: number) => v.pipe(v.string(), v.maxLength(max));
 const name = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(500));
 
-const workoutSetSchema = v.object({
+export const MAX_WORKOUT_SETS = 500;
+
+export const workoutSetSchema = v.object({
 	exerciseTitle: name,
 	setIndex: whole,
 	setType: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100)),
@@ -20,20 +22,29 @@ const workoutSetSchema = v.object({
 	exerciseNotes: v.optional(text(2_000))
 });
 
+const workoutHeaderFields = {
+	title: name,
+	startTime: timestamp,
+	endTime: timestamp,
+	description: v.optional(text(2_000))
+};
+
+const END_ORDER_ERROR = 'Workout end must not precede its start';
+
+/** Header-only validation used once per workout while streaming CSV set rows. */
+export const workoutHeaderSchema = v.pipe(
+	v.object(workoutHeaderFields),
+	// Hevy exports minute precision, so a short workout can start and end in the same minute.
+	v.check((workout) => workout.endTime >= workout.startTime, END_ORDER_ERROR)
+);
+
 /** Shared validation for Hevy files and the remote import boundary. */
 export const workoutSchema = v.pipe(
 	v.object({
-		title: name,
-		startTime: timestamp,
-		endTime: timestamp,
-		description: v.optional(text(2_000)),
-		sets: v.pipe(v.array(workoutSetSchema), v.minLength(1), v.maxLength(500))
+		...workoutHeaderFields,
+		sets: v.pipe(v.array(workoutSetSchema), v.minLength(1), v.maxLength(MAX_WORKOUT_SETS))
 	}),
-	// Hevy exports minute precision, so a short workout can start and end in the same minute.
-	v.check(
-		(workout) => workout.endTime >= workout.startTime,
-		'Workout end must not precede its start'
-	)
+	v.check((workout) => workout.endTime >= workout.startTime, END_ORDER_ERROR)
 );
 
 export type ParsedWorkout = v.InferOutput<typeof workoutSchema>;

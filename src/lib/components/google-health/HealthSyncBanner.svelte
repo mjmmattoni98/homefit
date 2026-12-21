@@ -18,18 +18,20 @@
 	const IMPORT_REFRESH_INTERVAL_MS = 15_000;
 	const ACTIVE_STATUSES = new Set<string>(['connecting', 'backfilling', 'delayed', 'deleting']);
 
-	const connectionQuery = getConnectionStatus();
+	const connectionQuery = $derived(page.data.googleHealthEnabled ? getConnectionStatus() : null);
 
-	const connection = $derived(connectionQuery.current);
+	const connection = $derived(connectionQuery?.current);
 	const status = $derived(connection?.status);
-	const isLoading = $derived(!connectionQuery.ready && connectionQuery.error === undefined);
+	const isLoading = $derived(
+		connectionQuery !== null && !connectionQuery.ready && connectionQuery.error === undefined
+	);
 
 	$effect(() => {
 		if (!page.data.googleHealthEnabled) return;
 		const interval =
 			status !== undefined && ACTIVE_STATUSES.has(status)
 				? setInterval(() => void refreshAll(), IMPORT_REFRESH_INTERVAL_MS)
-				: setInterval(() => void connectionQuery.refresh(), STATUS_POLL_INTERVAL_MS);
+				: setInterval(() => void connectionQuery?.refresh(), STATUS_POLL_INTERVAL_MS);
 		return () => clearInterval(interval);
 	});
 
@@ -63,7 +65,7 @@
 	<div class="border-b border-rule py-2.5" aria-busy="true">
 		<Skeleton class="h-5 w-80 max-w-full" />
 	</div>
-{:else if connectionQuery.error !== undefined}
+{:else if connectionQuery?.error !== undefined}
 	<div class={LINE} role="alert">
 		{@render warningMark()}
 		<span class="font-medium">{m.health_query_error_title()}</span>

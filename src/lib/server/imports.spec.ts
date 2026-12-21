@@ -740,4 +740,39 @@ describe('CSV corrections', () => {
 			notes: ['Changed']
 		});
 	});
+
+	it('applies multi-row sleep and workout updates in bulk statements', async () => {
+		const { db } = database;
+		const owner = await createUser(db);
+		const nights = Array.from({ length: 20 }, (_, i) => night(pushDay.endTime + i * 86400000));
+		await importSleepRecords(db, owner, nights);
+		statements.length = 0;
+		expect(
+			await importSleepRecords(
+				db,
+				owner,
+				nights.map((entry) => ({ ...entry, sleepQuality: 95 }))
+			)
+		).toEqual({ imported: 0, updated: 20, skipped: 0 });
+		expect(statements.filter((q) => q.startsWith('insert into "sleep_record"'))).toHaveLength(1);
+		expect(statements.filter((q) => q.startsWith('update "sleep_record"'))).toHaveLength(0);
+
+		const workouts = Array.from({ length: 15 }, (_, i) => ({
+			...pushDay,
+			startTime: pushDay.startTime + i * 86400000,
+			endTime: pushDay.endTime + i * 86400000
+		}));
+		await importWorkouts(db, owner, workouts);
+		statements.length = 0;
+		expect(
+			await importWorkouts(
+				db,
+				owner,
+				workouts.map((entry) => ({ ...entry, description: 'Bulk updated' }))
+			)
+		).toMatchObject({ imported: 0, updated: 15, skipped: 0 });
+		expect(statements.filter((q) => q.trimStart().startsWith('update "workout"'))).toHaveLength(1);
+		expect(statements.filter((q) => q.startsWith('delete from "workout_set"'))).toHaveLength(1);
+		expect(statements.filter((q) => q.startsWith('insert into "workout_set"'))).toHaveLength(1);
+	});
 });

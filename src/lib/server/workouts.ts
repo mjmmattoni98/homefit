@@ -112,18 +112,35 @@ const SET_INSERT_CHUNK = 2_000;
 function canonicalSets(
 	sets: readonly { [K in keyof WorkoutSetInput]: WorkoutSetInput[K] | null }[]
 ): string {
-	return JSON.stringify(
-		sets
-			.map((set) =>
-				Object.fromEntries(
-					Object.entries(set)
-						.filter(([, value]) => value != null)
-						.sort(([a], [b]) => a.localeCompare(b))
-				)
-			)
-			.map((set) => JSON.stringify(set))
-			.sort()
-	);
+	return sets
+		.map((set) => {
+			const normalized = {
+				distanceKm: set.distanceKm ?? null,
+				durationSeconds: set.durationSeconds ?? null,
+				exerciseNotes: set.exerciseNotes ?? null,
+				exerciseTitle: set.exerciseTitle,
+				reps: set.reps ?? null,
+				rpe: set.rpe ?? null,
+				setIndex: set.setIndex,
+				setType: set.setType,
+				supersetId: set.supersetId ?? null,
+				weightKg: set.weightKg ?? null
+			} satisfies Record<keyof WorkoutSetInput, unknown>;
+			return JSON.stringify([
+				normalized.distanceKm,
+				normalized.durationSeconds,
+				normalized.exerciseNotes,
+				normalized.exerciseTitle,
+				normalized.reps,
+				normalized.rpe,
+				normalized.setIndex,
+				normalized.setType,
+				normalized.supersetId,
+				normalized.weightKg
+			]);
+		})
+		.sort()
+		.join('\n');
 }
 
 /**
@@ -141,15 +158,19 @@ export async function importWorkouts(
 	return db.transaction(async (tx) => {
 		await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update');
 		const result = { imported: 0, updated: 0, skipped: 0, setsImported: 0 };
-		const identities = new Map<string, number>();
+		const identitiesByStart = new Map<number, Map<string, number>>();
 		for (const row of manifest) {
-			const key = JSON.stringify([row.startTime, row.title]);
-			const previousEnd = identities.get(key);
+			let byTitle = identitiesByStart.get(row.startTime);
+			if (byTitle === undefined) {
+				byTitle = new Map<string, number>();
+				identitiesByStart.set(row.startTime, byTitle);
+			}
+			const previousEnd = byTitle.get(row.title);
 			if (previousEnd !== undefined && previousEnd !== row.endTime)
 				throw new AmbiguousWorkoutError(
 					'Ambiguous Hevy sessions with the same title and start time.'
 				);
-			identities.set(key, row.endTime);
+			byTitle.set(row.title, row.endTime);
 		}
 		if (workouts.length === 0) return result;
 		const starts = [...new Set(workouts.map((input) => input.startTime))].map((t) => new Date(t));
@@ -198,23 +219,20 @@ export async function importWorkouts(
 			group.push(set);
 			setsByWorkout.set(workoutId, group);
 		}
-		const titlesByStart = new Map<number, Set<string>>();
-		for (const row of manifest) {
-			const titles = titlesByStart.get(row.startTime) ?? new Set<string>();
-			titles.add(row.title);
-			titlesByStart.set(row.startTime, titles);
-		}
 		const newIds = new Set<string>();
 		const changed = new Map<string, Session>();
 		for (const input of workouts) {
 			const candidates = byStart.get(input.startTime) ?? [];
 			let existing = candidates.find((row) => row.title === input.title);
 			if (!existing) {
-				const exportTitles = titlesByStart.get(input.startTime) ?? new Set<string>();
-				const unclaimed = candidates.filter((row) => !exportTitles.has(row.title));
-				const newTitles = [...exportTitles].filter(
-					(title) => !candidates.some((row) => row.title === title)
-				);
+				const exportTitles = identitiesByStart.get(input.startTime);
+				const unclaimed = candidates.filter((row) => !exportTitles?.has(row.title));
+				const newTitles =
+					exportTitles === undefined
+						? []
+						: [...exportTitles.keys()].filter(
+								(title) => !candidates.some((row) => row.title === title)
+							);
 				// A complete export that omits a stored title at this instant means it was renamed
 				// or deleted in Hevy: replacement is correct in either case. Sessions that both
 				// still exist in the export are never merged.
@@ -253,20 +271,40 @@ export async function importWorkouts(
 			setsByWorkout.set(existing.id, input.sets);
 			result.setsImported += input.sets.length;
 		}
-		const inserts = [...changed.values()].filter((row) => newIds.has(row.id));
-		for (let i = 0; i < inserts.length; i += SET_INSERT_CHUNK)
+		const inserts: Session[] = [];
+		const updates: Session[] = [];
+		for (const row of changed.values()) {
+			if (newIds.has(row.id)) inserts.push(row);
+			else updates.push(row);
+		}
+		for (let i = 0; i < inserts.length; i += SET_INSERT_CHUNK) {
 			await tx
 				.insert(workout)
 				.values(inserts.slice(i, i + SET_INSERT_CHUNK).map((row) => ({ ...row, userId })));
+		}
+		if (updates.length > 0) {
+			for (let i = 0; i < updates.length; i += SET_INSERT_CHUNK) {
+				const chunk = updates.slice(i, i + SET_INSERT_CHUNK);
+				const values = chunk.map(
+					(row) =>
+						sql`(${row.id}::uuid, ${row.title}::text, ${row.endTime.toISOString()}::timestamptz, ${row.description}::text)`
+				);
+				await tx.execute(sql`
+					update ${workout} as w
+					set title = v.title, end_time = v.end_time, description = v.description
+					from (values ${sql.join(values, sql`, `)}) as v(id, title, end_time, description)
+					where w.id = v.id and w.user_id = ${userId}
+				`);
+				await tx.delete(workoutSet).where(
+					inArray(
+						workoutSet.workoutId,
+						chunk.map((row) => row.id)
+					)
+				);
+			}
+		}
 		const sets: (typeof workoutSet.$inferInsert)[] = [];
 		for (const row of changed.values()) {
-			if (!newIds.has(row.id)) {
-				await tx
-					.update(workout)
-					.set({ title: row.title, endTime: row.endTime, description: row.description })
-					.where(eq(workout.id, row.id));
-				await tx.delete(workoutSet).where(eq(workoutSet.workoutId, row.id));
-			}
 			sets.push(
 				...(setsByWorkout.get(row.id) ?? []).map((set) => ({
 					...set,

@@ -108,4 +108,11 @@ describe('Hevy invalid input', () => {
 		const invalid = row.map((field, index) => (index === column ? String(value) : field));
 		expect(() => parseHevyCsv(csv(line(row), line(invalid)))).toThrow(/row 3/i);
 	});
+
+	it('rejects a workout exceeding 500 sets on the offending CSV row', () => {
+		const rows = Array.from({ length: 501 }, (_, i) =>
+			line(row.map((field, index) => (index === 7 ? String(i) : field)))
+		);
+		expect(() => parseHevyCsv(csv(...rows))).toThrow(/row 502/i);
+	});
 });

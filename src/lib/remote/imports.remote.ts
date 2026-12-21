@@ -99,13 +99,17 @@ export const importWorkoutBatch = command(
 	}
 );
 
+const validZones = new Set<string>();
 const zone = v.pipe(
 	v.string(),
 	v.maxLength(100),
 	v.check((value) => {
+		if (/^[+-]/.test(value)) return false;
+		if (validZones.has(value)) return true;
 		try {
 			new Intl.DateTimeFormat('en', { timeZone: value });
-			return !/^[+-]/.test(value);
+			if (validZones.size < 1_000) validZones.add(value);
+			return true;
 		} catch {
 			return false;
 		}

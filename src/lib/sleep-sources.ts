@@ -10,6 +10,24 @@ const MIN_MAIN_SLEEP_SECONDS = 3 * 3600;
 const DAY_MINUTES = 24 * 60;
 const ROLLOVER_HOUR = 18;
 
+// Creating an Intl formatter is far slower than using one, and sleep calculations inspect every
+// bedtime and wake-up on the dashboard, so one formatter is reused per time zone.
+const eveningTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function eveningTimeFormatter(timeZone: string): Intl.DateTimeFormat {
+	let formatter = eveningTimeFormatters.get(timeZone);
+	if (formatter === undefined) {
+		formatter = new Intl.DateTimeFormat('en-GB', {
+			timeZone,
+			hour: '2-digit',
+			minute: '2-digit',
+			hourCycle: 'h23'
+		});
+		if (eveningTimeFormatters.size < 1_000) eveningTimeFormatters.set(timeZone, formatter);
+	}
+	return formatter;
+}
+
 export type SleepSourceMetric = 'asleep' | 'inBed' | 'efficiency' | 'timing';
 
 export interface PairedSleepNight {
@@ -73,14 +91,10 @@ export interface SleepSourcesSummary {
  * so bedtimes before and after midnight sit on one continuous scale without wrapping at 00:00.
  */
 export function eveningOffsetMinutes(epochMs: number, timeZone: string): number {
-	const parts = new Intl.DateTimeFormat('en-GB', {
-		timeZone,
-		hour: '2-digit',
-		minute: '2-digit',
-		hourCycle: 'h23'
-	}).formatToParts(epochMs);
-	const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0);
-	const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
+	const formatted = eveningTimeFormatter(timeZone).format(epochMs);
+	const colon = formatted.indexOf(':');
+	const hour = Number(formatted.slice(0, colon)) % 24;
+	const minute = Number(formatted.slice(colon + 1));
 	const total = hour * 60 + minute;
 	return total >= ROLLOVER_HOUR * 60
 		? total - ROLLOVER_HOUR * 60
@@ -138,6 +152,16 @@ export function compareSleepSources(
 		}
 	}
 
+	// Index Google nights by start time so overlap matching stays O((N + M) log M) instead of O(N*M).
+	let maxGhDurationMs = 0;
+	const ghByStart = [...ghByNight.entries()]
+		.map(([key, gh], order) => {
+			const duration = gh.endTime - gh.startTime;
+			if (duration > maxGhDurationMs) maxGhDurationMs = duration;
+			return { key, gh, order };
+		})
+		.toSorted((a, b) => a.gh.startTime - b.gh.startTime || a.order - b.order);
+
 	const matchedGhNights = new Set<string>();
 	const pairs: { night: string; sc: SleepNight | null; gh: GoogleSleepNight | null }[] = [];
 
@@ -149,14 +173,27 @@ export function compareSleepSources(
 		let bestGh: GoogleSleepNight | null = null;
 		let bestGhKey: string | null = null;
 		let bestOverlap = 0;
+		let bestOrder = Number.POSITIVE_INFINITY;
 
-		for (const [ghKey, gh] of ghByNight) {
-			if (matchedGhNights.has(ghKey)) continue;
-			const ov = overlapSeconds(scStart, scEnd, gh.startTime, gh.endTime);
-			if (ov >= 3600 && ov > bestOverlap) {
+		const earliestStart = scStart - maxGhDurationMs;
+		let lo = 0;
+		let hi = ghByStart.length;
+		while (lo < hi) {
+			const mid = (lo + hi) >>> 1;
+			if (ghByStart[mid].gh.startTime < earliestStart) lo = mid + 1;
+			else hi = mid;
+		}
+
+		for (let i = lo; i < ghByStart.length; i += 1) {
+			const entry = ghByStart[i];
+			if (entry.gh.startTime >= scEnd) break;
+			if (matchedGhNights.has(entry.key)) continue;
+			const ov = overlapSeconds(scStart, scEnd, entry.gh.startTime, entry.gh.endTime);
+			if (ov >= 3600 && (ov > bestOverlap || (ov === bestOverlap && entry.order < bestOrder))) {
 				bestOverlap = ov;
-				bestGh = gh;
-				bestGhKey = ghKey;
+				bestOrder = entry.order;
+				bestGh = entry.gh;
+				bestGhKey = entry.key;
 			}
 		}
 

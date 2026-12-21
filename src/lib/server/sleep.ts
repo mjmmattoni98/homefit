@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import type { Database } from './db/types';
 import { healthDataPoint, sleepRecord, user } from './db/schema';
 
@@ -91,6 +91,47 @@ function indexedNightBounds(timeZone: string, range: NightRange) {
 /** Rows per insert statement, keeping each one well under PostgreSQL's bind-parameter limit. */
 const INSERT_CHUNK = 2_000;
 
+const SLEEP_UPSERT_SET = Object.fromEntries(
+	Object.entries(getTableColumns(sleepRecord))
+		.filter(([key]) => key !== 'id' && key !== 'userId' && key !== 'wokeUp' && key !== 'createdAt')
+		.map(([key, column]) => [key, sql.raw(`excluded."${column.name}"`)])
+);
+
+type SleepValues = Omit<typeof sleepRecord.$inferInsert, 'id' | 'createdAt'>;
+
+function sameNotes(
+	left: readonly string[] | undefined,
+	right: readonly string[] | undefined
+): boolean {
+	if (left === right) return true;
+	if (left === undefined || right === undefined || left.length !== right.length) return false;
+	for (let i = 0; i < left.length; i += 1) {
+		if (left[i] !== right[i]) return false;
+	}
+	return true;
+}
+
+function sameSleepValues(next: SleepValues, existing: SleepValues): boolean {
+	return (
+		next.wentToBed.getTime() === existing.wentToBed.getTime() &&
+		next.wokeUp.getTime() === existing.wokeUp.getTime() &&
+		next.sleepQuality === existing.sleepQuality &&
+		next.timeInBedSeconds === existing.timeInBedSeconds &&
+		next.timeAsleepSeconds === existing.timeAsleepSeconds &&
+		next.asleepAfterSeconds === existing.asleepAfterSeconds &&
+		next.regularity === existing.regularity &&
+		next.didSnore === existing.didSnore &&
+		next.snoreTimeSeconds === existing.snoreTimeSeconds &&
+		next.steps === existing.steps &&
+		next.weatherTempC === existing.weatherTempC &&
+		next.weatherType === existing.weatherType &&
+		next.city === existing.city &&
+		next.movementsPerHour === existing.movementsPerHour &&
+		next.mood === existing.mood &&
+		sameNotes(next.notes, existing.notes)
+	);
+}
+
 /**
  * Imports Sleep Cycle records. A night is identified by its wake-up time per user, so the same
  * export can be imported repeatedly: unchanged nights are skipped and edited ones are updated.
@@ -116,14 +157,12 @@ export async function importSleepRecords(
 					)
 				)
 			);
-		type Values = Omit<typeof sleepRecord.$inferInsert, 'id' | 'createdAt'>;
-		const byWake = new Map<number, Values & { id?: string }>(
-			stored.map(({ createdAt: _createdAt, ...row }) => [row.wokeUp.getTime(), row])
+		const byWake = new Map<number, SleepValues>(
+			stored.map(({ id: _id, createdAt: _createdAt, ...row }) => [row.wokeUp.getTime(), row])
 		);
-		const inserts = new Map<number, Values>();
-		const updates = new Map<string, Values>();
+		const writes = new Map<number, SleepValues>();
 		for (const record of records) {
-			const values: Values = {
+			const values: SleepValues = {
 				...record,
 				userId,
 				wentToBed: new Date(record.wentToBed),
@@ -138,28 +177,27 @@ export async function importSleepRecords(
 			};
 			const existing = byWake.get(record.wokeUp);
 			if (existing === undefined) {
-				inserts.set(record.wokeUp, values);
+				writes.set(record.wokeUp, values);
 				result.imported++;
-			} else if (
-				Object.entries(values).every(
-					([key, value]) => JSON.stringify(value) === JSON.stringify(existing[key as keyof Values])
-				)
-			) {
+			} else if (sameSleepValues(values, existing)) {
 				result.skipped++;
 				continue;
 			} else {
-				// A night repeated in the batch corrects the row this batch is about to insert.
-				if (existing.id === undefined) inserts.set(record.wokeUp, values);
-				else updates.set(existing.id, values);
+				writes.set(record.wokeUp, values);
 				result.updated++;
 			}
-			byWake.set(record.wokeUp, { ...values, id: existing?.id });
+			byWake.set(record.wokeUp, values);
 		}
-		const rows = [...inserts.values()];
-		for (let i = 0; i < rows.length; i += INSERT_CHUNK)
-			await tx.insert(sleepRecord).values(rows.slice(i, i + INSERT_CHUNK));
-		for (const [id, values] of updates)
-			await tx.update(sleepRecord).set(values).where(eq(sleepRecord.id, id));
+		const rows = [...writes.values()];
+		for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
+			await tx
+				.insert(sleepRecord)
+				.values(rows.slice(i, i + INSERT_CHUNK))
+				.onConflictDoUpdate({
+					target: [sleepRecord.userId, sleepRecord.wokeUp],
+					set: SLEEP_UPSERT_SET
+				});
+		}
 		return result;
 	});
 }

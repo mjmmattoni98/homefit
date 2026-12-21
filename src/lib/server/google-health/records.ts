@@ -176,8 +176,10 @@ function assertDateRange(fromDate: string, toDate: string): void {
 	}
 }
 
+const textEncoder = new TextEncoder();
+
 function utf8BytesAtMost(value: string, maximum: number): boolean {
-	return value.length <= maximum && new TextEncoder().encode(value).byteLength <= maximum;
+	return value.length <= maximum && textEncoder.encode(value).byteLength <= maximum;
 }
 
 function flattenPayloadValue(
@@ -210,7 +212,7 @@ function flattenPayloadValue(
 	if (keys.length > MAX_DETAIL_PAYLOAD_NODES - state.nodes) return false;
 	for (const key of keys) {
 		if (key.length === 0 || !utf8BytesAtMost(key, MAX_PAYLOAD_PATH_COMPONENT_BYTES)) return false;
-		const keyBytes = new TextEncoder().encode(key).byteLength;
+		const keyBytes = textEncoder.encode(key).byteLength;
 		const nextPathBytes = pathBytes + keyBytes;
 		if (nextPathBytes > MAX_PAYLOAD_PATH_BYTES) return false;
 		const child: unknown = Reflect.get(value, key);
@@ -267,18 +269,89 @@ function detailRecord(point: PointRow): DetailRecord {
 
 const summaryCache = new WeakMap<object, Map<string, Promise<SummaryRow[]>>>();
 
-/** The newest daily summary of every metric the user has imported. */
+interface RawSummaryRow extends Record<string, unknown> {
+	user_id: string;
+	data_type: string;
+	local_date: string;
+	connection_id: string;
+	category: HealthCategory;
+	count: number | string;
+	latest_value: number | string | null;
+	latest_timestamp: Date | string | null;
+	sum: number | string | null;
+	average: number | string | null;
+	min: number | string | null;
+	max: number | string | null;
+	duration_seconds: number | string | null;
+	computed_at: Date | string;
+}
+
+function toOptionalNumber(value: number | string | null): number | null {
+	return value === null ? null : Number(value);
+}
+
+function toDate(value: Date | string): Date {
+	return value instanceof Date ? value : new Date(value);
+}
+
+/**
+ * The newest daily summary of every metric the user has imported.
+ * Walks the primary key `(user_id, data_type, local_date)` backwards via a recursive skip-scan so
+ * PostgreSQL probes one index entry per metric instead of scanning and sorting every day.
+ */
 async function latestSummaries(db: Database, userId: string): Promise<SummaryRow[]> {
-	const rows = await db
-		.selectDistinctOn([healthDailySummary.dataType])
-		.from(healthDailySummary)
-		.where(eq(healthDailySummary.userId, userId))
-		.orderBy(healthDailySummary.dataType, desc(healthDailySummary.localDate))
-		.limit(MAX_PUBLIC_METRIC_TYPES + 1);
-	if (rows.length > MAX_PUBLIC_METRIC_TYPES) {
+	const result = (await db.execute(sql`
+		with recursive latest as (
+			(
+				select
+					user_id, data_type, local_date, connection_id, category, count,
+					latest_value, latest_timestamp, sum, average, min, max,
+					duration_seconds, computed_at
+				from ${healthDailySummary}
+				where user_id = ${userId}
+				order by data_type desc, local_date desc
+				limit 1
+			)
+			union all
+			select next_row.*
+			from latest
+			cross join lateral (
+				select
+					s.user_id, s.data_type, s.local_date, s.connection_id, s.category, s.count,
+					s.latest_value, s.latest_timestamp, s.sum, s.average, s.min, s.max,
+					s.duration_seconds, s.computed_at
+				from ${healthDailySummary} s
+				where s.user_id = ${userId} and s.data_type < latest.data_type
+				order by s.data_type desc, s.local_date desc
+				limit 1
+			) as next_row
+		)
+		select
+			user_id, data_type, local_date::text as local_date, connection_id, category, count,
+			latest_value, latest_timestamp, sum, average, min, max,
+			duration_seconds, computed_at
+		from latest
+		limit ${MAX_PUBLIC_METRIC_TYPES + 1}
+	`)) as { rows: RawSummaryRow[] };
+	if (result.rows.length > MAX_PUBLIC_METRIC_TYPES) {
 		throw new Error('Too many imported Google Health metric types');
 	}
-	return rows;
+	return result.rows.toReversed().map((row) => ({
+		userId: row.user_id,
+		dataType: row.data_type,
+		localDate: row.local_date,
+		connectionId: row.connection_id,
+		category: row.category,
+		count: Number(row.count),
+		latestValue: toOptionalNumber(row.latest_value),
+		latestTimestamp: row.latest_timestamp === null ? null : toDate(row.latest_timestamp),
+		sum: toOptionalNumber(row.sum),
+		average: toOptionalNumber(row.average),
+		min: toOptionalNumber(row.min),
+		max: toOptionalNumber(row.max),
+		durationSeconds: toOptionalNumber(row.duration_seconds),
+		computedAt: toDate(row.computed_at)
+	}));
 }
 
 /**
@@ -286,22 +359,25 @@ async function latestSummaries(db: Database, userId: string): Promise<SummaryRow
  * outside a request (tests) there is nothing to share.
  */
 function cachedLatestSummaries(db: Database, userId: string): Promise<SummaryRow[]> {
-	let event: object | undefined;
+	let locals: object | undefined;
 	try {
-		event = getRequestEvent();
+		locals = getRequestEvent().locals;
 	} catch {
-		event = undefined;
+		locals = undefined;
 	}
-	if (event === undefined) return latestSummaries(db, userId);
-	let byUser = summaryCache.get(event);
+	if (locals === undefined) return latestSummaries(db, userId);
+	let byUser = summaryCache.get(locals);
 	if (byUser === undefined) {
 		byUser = new Map();
-		summaryCache.set(event, byUser);
+		summaryCache.set(locals, byUser);
 	}
 	const existing = byUser.get(userId);
 	if (existing !== undefined) return existing;
 	const pending = latestSummaries(db, userId);
 	byUser.set(userId, pending);
+	void pending.catch(() => {
+		if (byUser.get(userId) === pending) byUser.delete(userId);
+	});
 	return pending;
 }
 

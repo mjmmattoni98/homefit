@@ -12,7 +12,7 @@
 		"dev": "bun --bun vite dev",
 		"build": "bun --bun vite build",
 		"preview": "bun --bun vite preview",
-		"start": "bun server.js",
+		"start": "./build/server",
 		"prepare": "svelte-kit sync || echo ''",
 		"i18n": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide",
 		"check": "bun run i18n && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",

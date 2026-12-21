@@ -46,7 +46,7 @@ Open `ORIGIN`, create your account and import your data from **Import data**. Da
 - To update: `git pull && docker compose up -d --build`.
 - Every configuration option is listed with its purpose in [`.env.example`](.env.example) and validated at startup by [`src/env.ts`](src/env.ts).
 
-The image runs as an unprivileged user, exposes port 3000 and has a health check on `/api/health`. To scale out, run extra replicas with `BACKGROUND_JOBS=false` and keep one worker; migrations are serialized with an advisory lock.
+The image runs a compiled Bun executable as an unprivileged user, exposes port 3000 and has a health check on `/api/health`. The `drizzle` folder stays beside the executable so startup migrations can read it. To scale out, run extra replicas with `BACKGROUND_JOBS=false` and keep one worker; migrations are serialized with an advisory lock.
 
 ### Test stack
 
@@ -128,7 +128,7 @@ The app builds its PostgreSQL connection string from `POSTGRES_USER`, `POSTGRES_
 | Command                           | Purpose                                                         |
 | --------------------------------- | --------------------------------------------------------------- |
 | `bun run dev`                     | Development server with hot reload                              |
-| `bun run build && bun start`      | Production build, then the Bun server (`server.js`)             |
+| `bun run build && bun start`      | Build the standalone executable (`build/server`), then run it   |
 | `bun run check`                   | Type-check Svelte and TypeScript                                |
 | `bun run lint` / `bun run format` | Prettier and ESLint                                             |
 | `bun run test:unit`               | Unit, PGlite integration and browser component tests            |
@@ -154,7 +154,7 @@ src/
   lib/server/jobs.ts        pg-boss queues and schedules
   routes/                   Pages, auth forms and API endpoints
 drizzle/                    SQL migrations (committed)
-server.js                   Production entry point (Bun)
+origin-banner.js            Runtime ORIGIN shim prepended to the compiled server
 ```
 
 ## License

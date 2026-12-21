@@ -1,9 +1,13 @@
+import { readFileSync } from 'node:fs';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
 import adapter from '@sveltejs/adapter-bun';
 import { sveltekit } from '@sveltejs/kit/vite';
+
+const originBanner = readFileSync(new URL('./origin-banner.js', import.meta.url), 'utf8');
+const compileTarget = process.env.HOMEFIT_COMPILE_TARGET?.trim();
 
 export default defineConfig({
 	plugins: [
@@ -16,7 +20,18 @@ export default defineConfig({
 				experimental: { async: true }
 			},
 			experimental: { remoteFunctions: true },
-			adapter: adapter(),
+			adapter: adapter({
+				buildOptions: {
+					compile: {
+						...(compileTarget ? { target: compileTarget as Bun.Build.CompileTarget } : {}),
+						// Grows the heap more slowly and collects garbage more often: the app is small and runs on a Pi.
+						execArgv: ['--smol']
+					},
+					minify: true,
+					sourcemap: 'none',
+					banner: originBanner
+				}
+			}),
 			csp: {
 				mode: 'nonce',
 				directives: {

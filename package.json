@@ -30,6 +30,7 @@
 		"auth:schema": "auth generate --config scripts/better-auth.config.ts --output src/lib/server/db/auth.schema.ts --yes && prettier --write src/lib/server/db/auth.schema.ts"
 	},
 	"dependencies": {
+		"@ai-sdk/svelte": "^5.0.206",
 		"@js-temporal/polyfill": "^0.5.1",
 		"ai": "^7.1.15",
 		"better-auth": "^1.7.12",

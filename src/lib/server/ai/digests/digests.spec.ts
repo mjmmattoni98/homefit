@@ -1,0 +1,147 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+	dailyGoal,
+	dailyGoalEntry,
+	dailyGoalSchedule,
+	dailyGoalTarget,
+	sleepRecord,
+	workout,
+	workoutSet
+} from '../../db/schema';
+import { createTestDatabase, createUser, type TestDatabase } from '../../testing/database';
+import { buildExerciseDigest } from './exercise';
+import { fingerprint } from './fingerprint';
+import { buildGoalsDigest } from './goals';
+import { buildSleepDigest } from './sleep';
+import { buildWeeklyDigest } from './weekly';
+
+describe('AI digests', () => {
+	let test: TestDatabase;
+	let userId: string;
+
+	beforeEach(async () => {
+		test = await createTestDatabase();
+		userId = await createUser(test.db);
+	});
+
+	afterEach(async () => {
+		await test.close();
+	});
+
+	async function seedFitnessData() {
+		await test.db.insert(sleepRecord).values({
+			userId,
+			wentToBed: new Date('2026-12-15T22:30:00Z'),
+			wokeUp: new Date('2026-12-16T06:30:00Z'),
+			sleepQuality: 82,
+			timeInBedSeconds: 8 * 3600,
+			timeAsleepSeconds: 7.25 * 3600,
+			asleepAfterSeconds: 15 * 60,
+			regularity: 75,
+			didSnore: false,
+			snoreTimeSeconds: 0,
+			movementsPerHour: 2,
+			notes: ['Late meal']
+		});
+		const [session] = await test.db
+			.insert(workout)
+			.values({
+				userId,
+				title: 'Push',
+				startTime: new Date('2026-12-16T18:00:00Z'),
+				endTime: new Date('2026-12-16T19:00:00Z')
+			})
+			.returning({ id: workout.id });
+		await test.db.insert(workoutSet).values({
+			workoutId: session.id,
+			userId,
+			startTime: new Date('2026-12-16T18:00:00Z'),
+			exerciseTitle: 'Bench Press',
+			setIndex: 1,
+			setType: 'normal',
+			weightKg: 80,
+			reps: 5,
+			rpe: 8
+		});
+		const [goal] = await test.db
+			.insert(dailyGoal)
+			.values({ userId, name: 'Walk', unit: 'minutes', sortOrder: 0 })
+			.returning({ id: dailyGoal.id });
+		await test.db.insert(dailyGoalTarget).values({
+			goalId: goal.id,
+			effectiveFrom: '2026-12-01',
+			target: 20
+		});
+		await test.db.insert(dailyGoalSchedule).values({
+			userId,
+			effectiveFrom: '2026-12-01',
+			weekdays: 127
+		});
+		await test.db.insert(dailyGoalEntry).values({
+			goalId: goal.id,
+			userId,
+			day: '2026-12-16',
+			amount: 20
+		});
+	}
+
+	it('fingerprints plain data independent of object key order', () => {
+		expect(fingerprint({ b: 2, a: { d: 4, c: 3 } })).toBe(fingerprint({ a: { c: 3, d: 4 }, b: 2 }));
+		expect(fingerprint({ b: 2, a: 1 })).toHaveLength(64);
+	});
+
+	it('marks a digest empty without treating a missing row as AI data', async () => {
+		const digest = await buildSleepDigest(
+			test.db,
+			userId,
+			'UTC',
+			7,
+			new Date('2026-12-21T12:00:00Z')
+		);
+		expect(digest.empty).toBe(true);
+		expect(digest.data).toMatchObject({ from: '2026-12-15', to: '2026-12-21' });
+	});
+
+	it('builds compact sleep, exercise, goals, and weekly digests', async () => {
+		await seedFitnessData();
+		const sleep = await buildSleepDigest(
+			test.db,
+			userId,
+			'UTC',
+			7,
+			new Date('2026-12-21T12:00:00Z')
+		);
+		const exercise = await buildExerciseDigest(test.db, userId, 'Bench Press');
+		const goals = await buildGoalsDigest(test.db, userId, '2026-12-20', 'UTC');
+		const weekly = await buildWeeklyDigest(test.db, userId, 'UTC', '2026-12-14');
+
+		expect(sleep.empty).toBe(false);
+		expect(sleep.data).toMatchObject({
+			sleep: { sleepCycleNights: 1, qualityAverage: 82, asleepHours: 7.25 },
+			training: { workouts: 1, trainingDays: 1, volumeKg: 400 }
+		});
+		expect(exercise.data).toMatchObject({
+			exercise: 'Bench Press',
+			mode: 'weighted',
+			sessionCount: 1,
+			heaviestWeightKg: 80
+		});
+		expect(goals.data).toMatchObject({
+			goals: [{ name: 'Walk', unit: 'minutes', target: 20 }],
+			history: { completedDays: 1 }
+		});
+		expect(weekly.empty).toBe(false);
+		expect(weekly.data).toMatchObject({
+			week: { from: '2026-12-14', to: '2026-12-20' },
+			current: { nights: 1, workouts: 1, volumeKg: 400 },
+			training: {
+				topExercises: [{ exercise: 'Bench Press', sessions: 1 }]
+			}
+		});
+		for (const digest of [sleep, exercise, goals, weekly]) {
+			const json = JSON.stringify(digest.data);
+			expect(json).not.toContain(userId);
+			expect(json).not.toContain('payload');
+		}
+	});
+});

@@ -10,11 +10,18 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
 	import CheckIcon from '@lucide/svelte/icons/check';
+	import { Switch } from '#lib/components/ui/switch/index.js';
+	import { deleteAiHistory, getAiStatus, setAiEnabled } from '#lib/remote/ai.remote.js';
 
 	let { form } = $props();
 
 	let pending = $state<string | null>(null);
 	let deleteOpen = $state(false);
+	let aiDeleteOpen = $state(false);
+	let aiError = $state(false);
+
+	const aiStatusQuery = getAiStatus();
+	const aiStatus = $derived(aiStatusQuery.current);
 
 	const user = $derived(page.data.user);
 
@@ -36,6 +43,32 @@
 				deleteOpen = false;
 			};
 		};
+	}
+
+	async function changeAi(enabled: boolean) {
+		aiError = false;
+		pending = 'ai';
+		try {
+			await setAiEnabled(enabled);
+			await aiStatusQuery.refresh();
+		} catch {
+			aiError = true;
+		} finally {
+			pending = null;
+		}
+	}
+
+	async function removeAiHistory() {
+		aiError = false;
+		pending = 'ai-history';
+		try {
+			await deleteAiHistory();
+			aiDeleteOpen = false;
+		} catch {
+			aiError = true;
+		} finally {
+			pending = null;
+		}
 	}
 </script>
 
@@ -148,6 +181,40 @@
 				</form>
 			</section>
 
+			{#if aiStatus?.configured}
+				<section class="border-t border-ink pt-5" aria-labelledby="account-ai-title">
+					<h2 id="account-ai-title" class="text-2xl">{m.ai_account_title()}</h2>
+					<p class="mt-2 max-w-[65ch] text-sm text-ink-3">{m.ai_account_description()}</p>
+					<div class="mt-7 flex flex-col gap-6">
+						<div class="flex items-center justify-between gap-6">
+							<label for="account-ai-enabled" class="font-medium">{m.ai_account_enabled()}</label>
+							<Switch
+								id="account-ai-enabled"
+								checked={aiStatus.enabled}
+								disabled={pending !== null}
+								onCheckedChange={(enabled) => void changeAi(enabled)}
+							/>
+						</div>
+						<p class="max-w-[65ch] text-sm text-ink-3">{m.ai_account_privacy()}</p>
+						<div class="flex flex-wrap items-center justify-between gap-4">
+							<p class="text-sm text-ink-2">
+								{m.ai_account_requests({ count: aiStatus.remaining })}
+							</p>
+							<Button
+								variant="outline"
+								disabled={pending !== null}
+								onclick={() => (aiDeleteOpen = true)}
+							>
+								{m.ai_account_delete()}
+							</Button>
+						</div>
+						{#if aiError}
+							<p class="text-sm text-error" role="alert">{m.ai_insight_unavailable()}</p>
+						{/if}
+					</div>
+				</section>
+			{/if}
+
 			<!-- Quieter than the rest: a hairline instead of the heavy rule, and nothing happens
 			     without the confirmation dialog. -->
 			<section class="border-t border-rule pt-5" aria-labelledby="account-delete-title">
@@ -200,6 +267,25 @@
 				disabled={pending !== null}
 			>
 				{m.account_delete_button()}
+			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>
+
+<AlertDialog.Root bind:open={aiDeleteOpen}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>{m.ai_account_delete_title()}</AlertDialog.Title>
+			<AlertDialog.Description>{m.ai_account_delete_description()}</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel disabled={pending !== null}>{m.cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Action
+				variant="destructive"
+				disabled={pending !== null}
+				onclick={removeAiHistory}
+			>
+				{m.ai_account_delete_confirm()}
 			</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>

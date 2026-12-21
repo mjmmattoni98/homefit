@@ -17,6 +17,7 @@
 	import GoalCard from '#lib/components/goals/GoalCard.svelte';
 	import GoalHistoryStrip from '#lib/components/goals/GoalHistoryStrip.svelte';
 	import ManageGoalsSheet from '#lib/components/goals/ManageGoalsSheet.svelte';
+	import AiInsightCard from '#lib/components/ai/AiInsightCard.svelte';
 	import { statusLabel } from '#lib/components/goals/labels.js';
 	import { dayFromNumber, dayNumber, dayToDate } from '#lib/days.js';
 	import { formatDate, formatNumber } from '#lib/format.js';
@@ -146,6 +147,17 @@
 			<Button onclick={() => (manageOpen = true)}>{m.goals_empty_cta()}</Button>
 		</Empty.Content>
 	</Empty.Root>
+	{#if isToday}
+		<div class="mt-8">
+			<AiInsightCard
+				kind="goals"
+				subject=""
+				title={m.ai_goals_title()}
+				description={m.ai_goals_description()}
+				action={m.ai_goals_action()}
+			/>
+		</div>
+	{/if}
 {:else}
 	{@const previous = dayFromNumber(dayNumber(goalDay.day) - 1)}
 	{@const next = dayFromNumber(dayNumber(goalDay.day) + 1)}
@@ -195,6 +207,18 @@
 		</div>
 		<Button variant="outline" onclick={() => (manageOpen = true)}>{m.goals_manage()}</Button>
 	</div>
+
+	{#if isToday}
+		<div class="mt-8">
+			<AiInsightCard
+				kind="goals"
+				subject=""
+				title={m.ai_goals_title()}
+				description={m.ai_goals_description()}
+				action={m.ai_goals_action()}
+			/>
+		</div>
+	{/if}
 
 	{#if goalDay.status === 'rest'}
 		<p class="mt-6 text-sm text-ink-3">{m.goals_rest_notice()}</p>

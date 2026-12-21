@@ -35,6 +35,17 @@ vi.mock('#lib/remote/goals.remote.js', () => ({
 	getGoalDay: () => ({ ready: true }),
 	getGoalHistory: () => ({ ready: true })
 }));
+vi.mock('#lib/remote/ai.remote.js', () => ({
+	getAiStatus: () => ({
+		current: { configured: false, enabled: true, remaining: 0, limit: 50 },
+		ready: true
+	}),
+	listWeeklySummaries: () => ({ current: [], ready: true }),
+	getInsight: () => ({ current: null, ready: true }),
+	generateInsight: vi.fn(),
+	acceptSuggestion: vi.fn(),
+	dismissSuggestion: vi.fn()
+}));
 
 describe('overview period selector', () => {
 	beforeEach(() => {

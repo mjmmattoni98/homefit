@@ -6,6 +6,8 @@ import { setLocale } from '#lib/paraglide/runtime.js';
 import DashboardLayout from './+layout.svelte';
 import '../layout.css';
 
+const mocks = vi.hoisted(() => ({ aiConfigured: false, aiEnabled: true }));
+
 vi.mock('$app/navigation', () => ({ afterNavigate: vi.fn(), goto: vi.fn() }));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
 vi.mock('$app/state', () => ({
@@ -16,6 +18,17 @@ vi.mock('$app/state', () => ({
 }));
 vi.mock('#lib/remote/health.remote.js', () => ({
 	getCategories: () => ({ current: [{ category: 'body', count: 1 }], ready: true })
+}));
+vi.mock('#lib/remote/ai.remote.js', () => ({
+	getAiStatus: () => ({
+		current: {
+			configured: mocks.aiConfigured,
+			enabled: mocks.aiEnabled,
+			remaining: 50,
+			limit: 50
+		},
+		ready: true
+	})
 }));
 
 afterEach(async () => {
@@ -34,6 +47,8 @@ describe('dashboard header at tablet widths', () => {
 		{ locale: 'en', width: 1280 },
 		{ locale: 'es', width: 1280 }
 	] as const)('keeps controls reachable in $locale at $width px', async ({ locale, width }) => {
+		mocks.aiConfigured = false;
+		mocks.aiEnabled = true;
 		setLocale(locale, { reload: false });
 		await page.viewport(width, 900);
 		render(DashboardLayout, { children: createRawSnippet(() => ({ render: () => '<p>QA</p>' })) });
@@ -64,5 +79,23 @@ describe('dashboard header at tablet widths', () => {
 				)
 				.toBeVisible();
 		}
+	});
+
+	it('hides Coach for a disabled AI account', async () => {
+		mocks.aiConfigured = true;
+		mocks.aiEnabled = false;
+		render(DashboardLayout, {
+			children: createRawSnippet(() => ({ render: () => '<p>QA</p>' }))
+		});
+		await expect.element(page.getByRole('link', { name: 'Coach' })).not.toBeInTheDocument();
+	});
+
+	it('shows Coach for an enabled AI account', async () => {
+		mocks.aiConfigured = true;
+		mocks.aiEnabled = true;
+		render(DashboardLayout, {
+			children: createRawSnippet(() => ({ render: () => '<p>QA</p>' }))
+		});
+		await expect.element(page.getByRole('link', { name: 'Coach' })).toBeInTheDocument();
 	});
 });

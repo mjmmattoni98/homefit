@@ -3,11 +3,14 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { getDashboard } from '#lib/remote/imports.remote.js';
+	import { getAiStatus, listWeeklySummaries } from '#lib/remote/ai.remote.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
+	import * as Card from '#lib/components/ui/card/index.js';
+	import AiInsightCard from '#lib/components/ai/AiInsightCard.svelte';
 	import CircadianSleepChart from '#lib/components/dashboard/CircadianSleepChart.svelte';
 	import KpiStrip from '#lib/components/dashboard/KpiStrip.svelte';
 	import SleepFactors from '#lib/components/dashboard/SleepFactors.svelte';
@@ -40,6 +43,7 @@
 	import { compareSleepSources } from '#lib/sleep-sources.js';
 	import { browserTimeZone, rememberTimeZone } from '#lib/time-zone.js';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
+	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 
 	// Comparing nights with and without a factor needs a fair number of them; shorter periods use
 	// every night instead.
@@ -50,6 +54,13 @@
 	const dashboardQuery = $derived(page.data.timeZoneKnown || browser ? getDashboard() : null);
 
 	const dashboard = $derived(dashboardQuery?.current);
+	const aiStatusQuery = getAiStatus();
+	const weeklySummariesQuery = $derived(
+		aiStatusQuery.current?.configured && aiStatusQuery.current.enabled
+			? listWeeklySummaries()
+			: null
+	);
+	const latestWeekly = $derived(weeklySummariesQuery?.current?.[0] ?? null);
 	const hasError = $derived(dashboardQuery?.error !== undefined);
 	const isLoading = $derived(
 		dashboardQuery === null || (dashboardQuery.error === undefined && !dashboardQuery.ready)
@@ -199,6 +210,26 @@
 	<HealthSyncBanner />
 {/if}
 
+{#if latestWeekly && 'headline' in latestWeekly.content}
+	<Card.Root size="sm" class="mt-5 border-sun/40">
+		<Card.Header>
+			<Card.Title class="flex items-center gap-2">
+				<SparklesIcon data-icon="inline-start" />
+				{m.ai_coach_title()}
+			</Card.Title>
+			<Card.Description>{latestWeekly.content.headline}</Card.Description>
+			<Card.Action>
+				<a
+					href={resolve('/dashboard/coach')}
+					class={buttonVariants({ variant: 'outline', size: 'sm' })}
+				>
+					{m.nav_coach()}
+				</a>
+			</Card.Action>
+		</Card.Header>
+	</Card.Root>
+{/if}
+
 <!-- One period drives every figure below, so its tabs and dates stay in view while scrolling. -->
 <div class="sticky top-(--bar-height) z-20 bleed bg-day">
 	<div
@@ -340,6 +371,17 @@
 			/>
 		{/if}
 	</div>
+	{#if summary.nights.length > 0}
+		<div class="mt-14">
+			<AiInsightCard
+				kind="sleep"
+				subject={String(period)}
+				title={m.ai_sleep_title()}
+				description={m.ai_sleep_description()}
+				action={m.ai_sleep_action()}
+			/>
+		</div>
+	{/if}
 {/if}
 
 <WorkoutSheet workoutId={selectedWorkout} bind:open={workoutSheetOpen} />

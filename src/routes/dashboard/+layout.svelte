@@ -12,6 +12,7 @@
 	import Wordmark from '#lib/components/Wordmark.svelte';
 	import { categoryLabel } from '#lib/google-health/labels.js';
 	import { getCategories } from '#lib/remote/health.remote.js';
+	import { getAiStatus } from '#lib/remote/ai.remote.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
@@ -19,6 +20,7 @@
 	import HeartPulseIcon from '@lucide/svelte/icons/heart-pulse';
 	import TargetIcon from '@lucide/svelte/icons/target';
 	import UploadIcon from '@lucide/svelte/icons/upload';
+	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import MenuIcon from '@lucide/svelte/icons/menu';
 	import type { Component } from 'svelte';
@@ -31,6 +33,7 @@
 			| '/dashboard/today'
 			| '/dashboard/exercises'
 			| '/dashboard/health'
+			| '/dashboard/coach'
 			| '/dashboard/import';
 		label: string;
 		icon: Component;
@@ -40,6 +43,10 @@
 	const categories = $derived(categoriesQuery.current ?? []);
 	// Health views stay reachable for previously imported data even if Google Health is turned off.
 	const showHealth = $derived(page.data.googleHealthEnabled || categories.length > 0);
+	const aiStatusQuery = getAiStatus();
+	const showCoach = $derived(
+		aiStatusQuery.current?.configured === true && aiStatusQuery.current.enabled
+	);
 	const user = $derived(page.data.user);
 	const currentPath = $derived(page.url.pathname);
 
@@ -47,6 +54,9 @@
 		{ href: '/dashboard', label: m.nav_overview(), icon: LayoutDashboardIcon },
 		{ href: '/dashboard/today', label: m.nav_today(), icon: TargetIcon },
 		{ href: '/dashboard/exercises', label: m.nav_exercises(), icon: DumbbellIcon },
+		...(showCoach
+			? [{ href: '/dashboard/coach' as const, label: m.nav_coach(), icon: SparklesIcon }]
+			: []),
 		...(showHealth
 			? [{ href: '/dashboard/health' as const, label: m.nav_health(), icon: HeartPulseIcon }]
 			: [])

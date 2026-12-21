@@ -32,6 +32,16 @@ vi.mock('#lib/remote/imports.remote.js', () => ({
 		ready: true
 	})
 }));
+vi.mock('#lib/remote/ai.remote.js', () => ({
+	getAiStatus: () => ({
+		current: { configured: false, enabled: true, remaining: 0, limit: 50 },
+		ready: true
+	}),
+	getInsight: () => ({ current: null, ready: true }),
+	generateInsight: vi.fn(),
+	acceptSuggestion: vi.fn(),
+	dismissSuggestion: vi.fn()
+}));
 
 describe('timed exercise progression', () => {
 	it('shows a two-minute set in minutes instead of rounding it down to zero hours', async () => {

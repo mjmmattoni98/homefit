@@ -20,6 +20,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import Measure from '#lib/components/Measure.svelte';
+	import AiInsightCard from '#lib/components/ai/AiInsightCard.svelte';
 	import StatCard from '#lib/components/dashboard/StatCard.svelte';
 	import WeightChart from '#lib/components/dashboard/WeightChart.svelte';
 	import VolumeChart from '#lib/components/dashboard/VolumeChart.svelte';
@@ -290,6 +291,16 @@
 					{@render detailSkeleton()}
 				</div>
 			{:else}
+				<div class="mt-6">
+					<AiInsightCard
+						kind="exercise"
+						subject={activeExercise}
+						title={m.ai_exercise_title()}
+						description={m.ai_exercise_description()}
+						action={m.ai_exercise_action()}
+						compact
+					/>
+				</div>
 				<dl class="mt-6 grid grid-cols-2 gap-x-8 gap-y-6 sm:flex sm:flex-wrap sm:gap-x-14">
 					<StatCard
 						title={m.ex_sessions()}

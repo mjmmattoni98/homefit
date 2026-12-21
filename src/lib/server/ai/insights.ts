@@ -58,6 +58,14 @@ export interface SavedInsight {
 	stale: boolean;
 }
 
+export interface WeeklySummary {
+	subject: string;
+	content: InsightContent;
+	createdAt: Date;
+	locale: AiLocale;
+	model: string;
+}
+
 async function buildDigest(
 	db: Database,
 	userId: string,
@@ -115,6 +123,22 @@ export async function getInsight(
 		model: row.model,
 		stale: fingerprint(digest.data) !== row.fingerprint
 	};
+}
+
+export async function listWeeklySummaries(db: Database, userId: string): Promise<WeeklySummary[]> {
+	const rows = await db
+		.select()
+		.from(aiInsight)
+		.where(and(eq(aiInsight.userId, userId), eq(aiInsight.kind, 'weekly')))
+		.orderBy(desc(aiInsight.subject))
+		.limit(52);
+	return rows.map((row) => ({
+		subject: row.subject,
+		content: parseSavedContent('weekly', row.content),
+		createdAt: row.createdAt,
+		locale: row.locale as AiLocale,
+		model: row.model
+	}));
 }
 
 async function sanitizeGoalAnswer(

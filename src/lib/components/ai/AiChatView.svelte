@@ -1,0 +1,275 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { Chat } from '@ai-sdk/svelte';
+	import { DefaultChatTransport, type UIMessage } from 'ai';
+	import { formatDate } from '#lib/format.js';
+	import * as m from '#lib/paraglide/messages.js';
+	import { deleteChat, getAiStatus, getChat, listChats } from '#lib/remote/ai.remote.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
+	import { Textarea } from '#lib/components/ui/textarea/index.js';
+	import * as Sheet from '#lib/components/ui/sheet/index.js';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
+	import MenuIcon from '@lucide/svelte/icons/menu';
+	import MessageCircleIcon from '@lucide/svelte/icons/message-circle';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import SendIcon from '@lucide/svelte/icons/send';
+	import SquareIcon from '@lucide/svelte/icons/square';
+	import TrashIcon from '@lucide/svelte/icons/trash-2';
+
+	let { chatId = null }: { chatId?: string | null } = $props();
+
+	const statusQuery = getAiStatus();
+	const status = $derived(statusQuery.current);
+	const visible = $derived(status?.configured === true && status.enabled);
+	const chatsQuery = $derived(visible ? listChats() : null);
+	const savedQuery = $derived(visible && chatId ? getChat(chatId) : null);
+	let activeChatId = $state<string | null>(null);
+	let chat = $state.raw<Chat | null>(null);
+	let prompt = $state('');
+	let deleting = $state<string | null>(null);
+	let menuOpen = $state(false);
+
+	const examples = [
+		() => m.ai_chat_example_sleep(),
+		() => m.ai_chat_example_training(),
+		() => m.ai_chat_example_goals(),
+		() => m.ai_chat_example_readiness()
+	];
+
+	$effect(() => {
+		if (chat !== null || (chatId !== null && savedQuery?.ready !== true)) return;
+		activeChatId = chatId;
+		const trackedFetch: typeof fetch = Object.assign(
+			async (input: RequestInfo | URL, init?: RequestInit) => {
+				const response = await fetch(input, init);
+				const created = response.headers.get('X-Chat-Id');
+				if (created !== null) activeChatId = created;
+				return response;
+			},
+			{ preconnect: fetch.preconnect }
+		);
+		const messages = (savedQuery?.current?.messages ?? []) as UIMessage[];
+		chat = new Chat({
+			id: chatId ?? undefined,
+			messages,
+			transport: new DefaultChatTransport({
+				api: '/api/ai/chat',
+				fetch: trackedFetch,
+				prepareSendMessagesRequest: ({ messages: outgoing }) => ({
+					body: { chatId: activeChatId, message: outgoing.at(-1) }
+				})
+			}),
+			onFinish: async () => {
+				await chatsQuery?.refresh();
+				if (chatId === null && activeChatId !== null) {
+					await goto(resolve('/dashboard/coach/chat/[id]', { id: activeChatId }), {
+						replaceState: true
+					});
+				}
+			}
+		});
+	});
+
+	async function send(text = prompt) {
+		const clean = text.trim();
+		if (clean.length === 0 || chat === null) return;
+		prompt = '';
+		await chat.sendMessage({ text: clean });
+	}
+
+	async function remove(id: string) {
+		deleting = id;
+		try {
+			await deleteChat(id);
+			await chatsQuery?.refresh();
+			if (id === chatId) await goto(resolve('/dashboard/coach/chat'));
+		} finally {
+			deleting = null;
+		}
+	}
+
+	function toolLabel(type: string): string {
+		return type
+			.replace(/^tool-/, '')
+			.replace(/^dynamic-tool$/, 'data')
+			.replaceAll(/([a-z])([A-Z])/g, '$1 $2')
+			.toLocaleLowerCase();
+	}
+</script>
+
+{#snippet chatList()}
+	<div class="flex min-h-0 flex-col gap-3">
+		<div class="flex items-center justify-between gap-2">
+			<h2 class="text-lg">{m.ai_chat_sidebar()}</h2>
+			<a
+				href={resolve('/dashboard/coach/chat')}
+				class={buttonVariants({ size: 'icon-sm', variant: 'outline' })}
+				aria-label={m.ai_chat_new()}
+			>
+				<PlusIcon />
+			</a>
+		</div>
+		<div class="flex min-h-0 flex-col gap-1 overflow-y-auto">
+			{#each chatsQuery?.current ?? [] as item (item.id)}
+				{@const active = item.id === chatId}
+				<div
+					class="group flex items-start gap-1 border-l-2 border-transparent pr-1 pl-2 data-[active=true]:border-sun"
+					data-active={active}
+				>
+					<a
+						href={resolve('/dashboard/coach/chat/[id]', { id: item.id })}
+						aria-current={active ? 'page' : undefined}
+						class="min-w-0 flex-1 py-2 text-left"
+					>
+						<span class="block truncate text-sm">{item.title}</span>
+						<span class="mt-1 block text-xs text-ink-3">
+							{formatDate(new Date(item.updatedAt).getTime(), { day: 'numeric', month: 'short' })}
+						</span>
+					</a>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						disabled={deleting !== null}
+						aria-label={m.ai_chat_delete()}
+						onclick={() => remove(item.id)}
+					>
+						<TrashIcon />
+					</Button>
+				</div>
+			{:else}
+				<p class="py-3 text-sm text-ink-3">{m.ai_chat_no_history()}</p>
+			{/each}
+		</div>
+	</div>
+{/snippet}
+
+<div class="flex flex-col gap-4 pt-7 lg:flex-row lg:items-start">
+	<aside
+		class="hidden w-64 shrink-0 border-r border-rule pr-6 lg:sticky lg:top-[calc(var(--bar-height)+2rem)] lg:flex lg:max-h-[calc(100svh-var(--bar-height)-4rem)]"
+	>
+		{@render chatList()}
+	</aside>
+
+	<section class="min-w-0 flex-1" aria-labelledby="ai-chat-title">
+		<div class="flex items-end justify-between gap-3 border-b border-rule pb-4">
+			<div>
+				<h1 id="ai-chat-title" class="text-3xl">{m.ai_chat_title()}</h1>
+				<p class="mt-1 text-sm text-ink-3">{m.ai_chat_description()}</p>
+			</div>
+			<div class="flex gap-2 lg:hidden">
+				<Sheet.Root bind:open={menuOpen}>
+					<Sheet.Trigger>
+						{#snippet child({ props })}
+							<Button {...props} variant="outline" size="icon" aria-label={m.ai_chat_sidebar()}>
+								<MenuIcon />
+							</Button>
+						{/snippet}
+					</Sheet.Trigger>
+					<Sheet.Content side="left" class="bg-day">
+						<Sheet.Header>
+							<Sheet.Title>{m.ai_chat_sidebar()}</Sheet.Title>
+						</Sheet.Header>
+						{@render chatList()}
+					</Sheet.Content>
+				</Sheet.Root>
+			</div>
+		</div>
+
+		{#if statusQuery.current?.configured !== true || !statusQuery.current.enabled}
+			<Alert.Root class="mt-8">
+				<AlertCircleIcon data-slot="icon" />
+				<Alert.Title>{m.ai_insight_unavailable()}</Alert.Title>
+			</Alert.Root>
+		{:else if chat === null}
+			<div class="mt-8 flex flex-col gap-4" aria-busy="true">
+				<Skeleton class="h-16 w-2/3" />
+				<Skeleton class="ml-auto h-16 w-2/3" />
+			</div>
+		{:else}
+			<div class="flex min-h-[32rem] flex-col">
+				<div class="flex-1 py-7" aria-live="polite">
+					{#if chat.messages.length === 0}
+						<div class="mx-auto flex max-w-xl flex-col items-center gap-5 py-12 text-center">
+							<MessageCircleIcon class="size-8 text-ink-3" />
+							<p class="text-sm text-ink-3">{m.ai_chat_empty()}</p>
+							<div class="grid w-full gap-2 sm:grid-cols-2">
+								{#each examples as example, index (index)}
+									<Button
+										variant="outline"
+										class="h-auto min-h-11 whitespace-normal"
+										onclick={() => send(example())}
+									>
+										{example()}
+									</Button>
+								{/each}
+							</div>
+						</div>
+					{:else}
+						<div class="flex flex-col gap-5">
+							{#each chat.messages as message (message.id)}
+								<div
+									class={message.role === 'user'
+										? 'ml-auto max-w-[85%] rounded-lg bg-day-2 px-4 py-3'
+										: 'max-w-[85%] border-b border-rule pb-5'}
+								>
+									{#each message.parts as part, index (index)}
+										{#if part.type === 'text'}
+											<p class="text-sm leading-6 whitespace-pre-wrap">{part.text}</p>
+										{:else if part.type.startsWith('tool-') || part.type === 'dynamic-tool'}
+											<p class="mt-1 text-xs text-ink-3">
+												{m.ai_chat_looked_up({
+													tool: toolLabel('toolName' in part ? String(part.toolName) : part.type)
+												})}
+											</p>
+										{/if}
+									{/each}
+								</div>
+							{/each}
+						</div>
+					{/if}
+					{#if chat.status === 'submitted' || chat.status === 'streaming'}
+						<Skeleton class="mt-5 h-5 w-1/3" />
+					{/if}
+				</div>
+
+				{#if chat.error}
+					<Alert.Root variant="destructive" class="mb-3">
+						<AlertCircleIcon data-slot="icon" />
+						<Alert.Title>{m.ai_chat_error()}</Alert.Title>
+					</Alert.Root>
+				{/if}
+
+				<form
+					class="sticky bottom-4 flex items-end gap-2 border border-rule bg-card p-3 shadow-lg"
+					onsubmit={(event) => {
+						event.preventDefault();
+						void send();
+					}}
+				>
+					<Textarea
+						bind:value={prompt}
+						aria-label={m.ai_chat_placeholder()}
+						placeholder={m.ai_chat_placeholder()}
+						maxlength={4000}
+						disabled={chat.status !== 'ready'}
+						class="min-h-11 border-0 bg-transparent shadow-none"
+					/>
+					{#if chat.status === 'submitted' || chat.status === 'streaming'}
+						<Button type="button" variant="outline" onclick={() => chat?.stop()}>
+							<SquareIcon data-icon="inline-start" />
+							{m.ai_chat_stop()}
+						</Button>
+					{:else}
+						<Button type="submit" disabled={prompt.trim().length === 0}>
+							<SendIcon data-icon="inline-start" />
+							{m.ai_chat_send()}
+						</Button>
+					{/if}
+				</form>
+			</div>
+		{/if}
+	</section>
+</div>

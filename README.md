@@ -100,7 +100,17 @@ Leave the `GOOGLE_HEALTH_*` variables empty and the integration is disabled enti
 
 ## AI SDK (optional)
 
-Server-side AI access uses the [AI SDK](https://ai-sdk.dev/) through the Vercel AI Gateway, configured in `src/lib/server/ai/`. Leave `AI_GATEWAY_API_KEY` empty to disable it. For future server-side AI features, set `AI_GATEWAY_API_KEY` and optionally `HOMEFIT_AI_MODEL` (default `anthropic/claude-sonnet-5.5`). When enabled, use `aiConfig.getModel()` or `aiConfig.getGateway()` rather than plain model strings. Prompts and any included health data are sent to Vercel AI Gateway and the selected model provider.
+Server-side AI uses the [AI SDK](https://ai-sdk.dev/) through Vercel AI Gateway. Leave `AI_GATEWAY_API_KEY` empty to disable every AI screen, request and job. To enable it:
+
+- `AI_GATEWAY_API_KEY`: the Vercel AI Gateway key.
+- `HOMEFIT_AI_MODEL`: the Gateway model id, default `anthropic/claude-sonnet-5.5`.
+- `HOMEFIT_AI_DAILY_LIMIT`: manual requests per account and local day, default `50`. Automatic Monday summaries do not consume this allowance.
+
+When configured, AI is on by default for each account. Account settings can turn it off immediately and delete saved AI history without deleting fitness data.
+
+HomeFit calculates the figures itself and sends compact summaries rather than raw database rows or raw Google payloads. These summaries can include sleep duration and quality, workout progression and volume, goal names and completion, Google Health daily metrics, exercise names and Sleep Cycle note text. Chat messages are sent as well. The user's name, email, database ids and raw health payloads are not included. Data goes to Vercel AI Gateway and then to the selected model provider.
+
+The available features are weekly summaries (automatic every Monday after 07:00 in the import time zone, plus on demand), saved read-only chat with fitness data, sleep explanations, exercise progression coaching, and goal suggestions. All answers are saved, can be refreshed after the underlying data changes, and are available in English or Spanish.
 
 ## Local development
 

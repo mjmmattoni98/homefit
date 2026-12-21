@@ -87,7 +87,7 @@ export const variables = defineEnvVars({
 	},
 	BACKGROUND_JOBS: {
 		description:
-			'Run the background job worker (Google Health sync and maintenance) in this process. Defaults to `true`.',
+			'Run the background job worker (Google Health and AI weekly summaries) in this process. Defaults to `true`.',
 		schema: booleanFlag(true)
 	},
 	HOMEFIT_INSTANCE: {

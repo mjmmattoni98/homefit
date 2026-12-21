@@ -70,15 +70,25 @@ export async function buildWeeklyDigest(
 	const records = recordsByDay(dashboard.nights, dashboard.trainingDays);
 	const current = periodShape(records, weekMonday, weekSunday);
 	const previous = periodShape(records, previousFrom, dayFromNumber(dayNumber(weekMonday) - 1));
+	const formatter = new Intl.DateTimeFormat('en-CA', {
+		timeZone,
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit'
+	});
 	const currentWorkouts = recentWorkouts.filter((workout) => {
-		const day = new Intl.DateTimeFormat('en-CA', {
-			timeZone,
-			year: 'numeric',
-			month: '2-digit',
-			day: '2-digit'
-		}).format(workout.startTime);
+		const day = formatter.format(workout.startTime);
 		return day >= weekMonday && day <= weekSunday;
 	});
+	const googleNights = dashboard.googleSleepNights.filter(
+		(night) => night.night >= weekMonday && night.night <= weekSunday
+	);
+	const googleAsleepHours =
+		googleNights.length === 0
+			? null
+			: googleNights.reduce((sum, night) => sum + night.timeAsleepSeconds, 0) /
+				googleNights.length /
+				3600;
 	const exerciseCounts = new Map<string, number>();
 	for (const workout of currentWorkouts) {
 		for (const title of workout.exerciseTitles) {
@@ -117,12 +127,17 @@ export async function buildWeeklyDigest(
 	return {
 		empty:
 			current.nights === 0 &&
+			googleNights.length === 0 &&
 			current.workouts === 0 &&
 			goalHistory.days.every((day) => day.status === 'rest') &&
 			healthDigest.length === 0,
 		data: {
 			week: { from: weekMonday, to: weekSunday },
-			current,
+			current: {
+				...current,
+				googleSleepNights: googleNights.length,
+				googleAsleepHours: round(googleAsleepHours)
+			},
 			previousFourWeeks: previous,
 			goalCompletion: {
 				completeDays: goalHistory.days.filter((day) => day.allMet).length,

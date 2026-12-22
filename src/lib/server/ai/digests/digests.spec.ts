@@ -90,6 +90,21 @@ describe('AI digests', () => {
 		expect(fingerprint({ b: 2, a: 1 })).toHaveLength(64);
 	});
 
+	it('reports a week in progress only up to today, against a typical week', async () => {
+		await seedFitnessData();
+		const partial = await buildWeeklyDigest(test.db, userId, 'UTC', '2026-12-14', '2026-12-16');
+		expect(partial.data).toMatchObject({
+			week: { inProgress: true, daysElapsed: 3 },
+			current: { from: '2026-12-14', to: '2026-12-16', workouts: 1 }
+		});
+		const next = await buildWeeklyDigest(test.db, userId, 'UTC', '2026-12-21', '2026-12-27');
+		expect(next.data).toMatchObject({
+			week: { inProgress: false, daysElapsed: 7 },
+			// One 400 kg workout in the four weeks before is 100 kg in a typical one.
+			typicalPreviousWeek: { workouts: 0.3, volumeKg: 100 }
+		});
+	});
+
 	it('marks a digest empty without treating a missing row as AI data', async () => {
 		const digest = await buildSleepDigest(
 			test.db,

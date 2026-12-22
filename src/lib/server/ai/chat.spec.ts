@@ -2,10 +2,11 @@ import { convertArrayToReadableStream, MockLanguageModelV4 } from 'ai/test';
 import type { LanguageModelV4StreamPart, LanguageModelV4StreamResult } from '@ai-sdk/provider';
 import type { UIMessage } from 'ai';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { aiChat, aiChatMessage, sleepRecord } from '../db/schema';
+import { aiChat, aiChatMessage, sleepRecord, workout, workoutSet } from '../db/schema';
 import { createTestDatabase, createUser, type TestDatabase } from '../testing/database';
 import { buildChatTools, deleteChat, getChat, listChats, streamChat } from './chat';
 import type { AiConfig, AiModel } from './config';
+import { chatPrompt } from './prompts';
 
 const usage = {
 	inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
@@ -50,6 +51,63 @@ describe('AI chat', () => {
 
 	afterEach(async () => {
 		await test.close();
+	});
+
+	it('compares nights with a factor to the others, even when there are too few', async () => {
+		await test.db.insert(sleepRecord).values(
+			[80, 70, 60].map((sleepQuality, index) => ({
+				userId,
+				wentToBed: new Date(`2026-12-1${index}T22:30:00Z`),
+				wokeUp: new Date(`2026-12-1${index + 1}T06:30:00Z`),
+				sleepQuality,
+				timeInBedSeconds: 8 * 3600,
+				timeAsleepSeconds: 7 * 3600,
+				asleepAfterSeconds: 600,
+				didSnore: false,
+				snoreTimeSeconds: 0
+			}))
+		);
+		const [session] = await test.db
+			.insert(workout)
+			.values({
+				userId,
+				title: 'Push',
+				startTime: new Date('2026-12-10T18:00:00Z'),
+				endTime: new Date('2026-12-10T19:00:00Z')
+			})
+			.returning({ id: workout.id });
+		await test.db.insert(workoutSet).values({
+			workoutId: session.id,
+			userId,
+			startTime: new Date('2026-12-10T18:00:00Z'),
+			exerciseTitle: 'Bench Press',
+			setIndex: 0,
+			setType: 'normal',
+			weightKg: 60,
+			reps: 5
+		});
+		const result = await buildChatTools(test.db, userId, 'UTC').compareSleep.execute?.(
+			{ by: 'training' },
+			{ toolCallId: 'call', messages: [], context: {} }
+		);
+		expect(result).toMatchObject({
+			minimumNightsPerGroup: 10,
+			groups: [
+				{
+					nights: 1,
+					averageQuality: 80,
+					otherNights: 2,
+					otherNightsAverageQuality: 65,
+					comparison: 'too few nights to compare'
+				}
+			]
+		});
+	});
+
+	it('tells the model which day it is', () => {
+		expect(chatPrompt('es', '2026-12-22', 'Europe/Madrid')).toMatch(
+			/Spanish[\s\S]*Tuesday 2026-12-22 in Europe\/Madrid/
+		);
 	});
 
 	it('saves every answer, in one chat and across chats', async () => {

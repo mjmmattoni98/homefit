@@ -5,6 +5,7 @@
 	import { DefaultChatTransport, type UIMessage } from 'ai';
 	import { formatDate } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { parseChatText, type TextRun } from './chat-text.js';
 	import { deleteChat, getAiStatus, getChat, listChats } from '#lib/remote/ai.remote.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -110,8 +111,19 @@
 		goalHistory: m.ai_chat_tool_goals
 	};
 
-	function toolLabel(type: string): string {
-		return (TOOL_LABELS[type.replace(/^tool-/, '')] ?? m.ai_chat_tool_other)();
+	type Part = UIMessage['parts'][number];
+
+	/** What a tool call read, or null for any other part. */
+	function lookupLabel(part: Part): string | null {
+		if (!part.type.startsWith('tool-') && part.type !== 'dynamic-tool') return null;
+		const name = 'toolName' in part ? String(part.toolName) : part.type.replace(/^tool-/, '');
+		return (TOOL_LABELS[name] ?? m.ai_chat_tool_other)();
+	}
+
+	/** Whether this part names data the answer has not named yet; two periods need one line. */
+	function isNewLookup(parts: Part[], index: number): boolean {
+		const label = lookupLabel(parts[index]);
+		return label !== null && !parts.slice(0, index).some((part) => lookupLabel(part) === label);
 	}
 
 	// The page itself scrolls. New text keeps its end in view, unless the reader has scrolled up.
@@ -137,6 +149,27 @@
 </script>
 
 <svelte:window {onscroll} />
+
+{#snippet runs(items: TextRun[])}
+	{#each items as run, index (index)}{#if run.bold}<strong class="font-medium">{run.text}</strong
+			>{:else}{run.text}{/if}{/each}
+{/snippet}
+
+{#snippet answerText(text: string)}
+	{#each parseChatText(text) as block, index (index)}
+		{#if block.kind === 'list'}
+			<ul class="my-2 flex list-disc flex-col gap-1 pl-5 text-sm leading-6">
+				{#each block.items as item, position (position)}
+					<li>{@render runs(item)}</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="my-2 text-sm leading-6 whitespace-pre-line first:mt-0 last:mb-0">
+				{@render runs(block.runs)}
+			</p>
+		{/if}
+	{/each}
+{/snippet}
 
 {#snippet chatList()}
 	<div class="flex min-h-0 flex-col gap-3">
@@ -254,12 +287,14 @@
 								>
 									{#each message.parts as part, index (index)}
 										{#if part.type === 'text'}
-											<p class="text-sm leading-6 whitespace-pre-wrap">{part.text}</p>
-										{:else if part.type.startsWith('tool-') || part.type === 'dynamic-tool'}
+											{#if message.role === 'user'}
+												<p class="text-sm leading-6 whitespace-pre-wrap">{part.text}</p>
+											{:else}
+												{@render answerText(part.text)}
+											{/if}
+										{:else if isNewLookup(message.parts, index)}
 											<p class="mt-1 text-xs text-ink-3">
-												{m.ai_chat_looked_up({
-													tool: toolLabel('toolName' in part ? String(part.toolName) : part.type)
-												})}
+												{m.ai_chat_looked_up({ tool: lookupLabel(part) ?? '' })}
 											</p>
 										{/if}
 									{/each}

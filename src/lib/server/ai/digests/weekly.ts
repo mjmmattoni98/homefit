@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { dayFromNumber, dayNumber } from '#lib/days.js';
-import { recordsByDay, sleepReadiness, summarizePeriod, type Period } from '#lib/overview.js';
+import { recordsByDay, summarizePeriod, type Period } from '#lib/overview.js';
 import type { Database } from '../../db/types';
 import { loadDashboard } from '../../dashboard';
 import { loadGoalHistory } from '../../daily-goals';
@@ -39,14 +39,19 @@ export async function buildWeeklyDigest(
 	db: Database,
 	userId: string,
 	timeZone: string,
-	weekMonday: string
+	weekMonday: string,
+	/** The local day it is written on; a week that has not ended is reported up to here. */
+	today = dayFromNumber(dayNumber(weekMonday) + 6)
 ): Promise<AiDigest<Record<string, unknown>>> {
 	const weekSunday = dayFromNumber(dayNumber(weekMonday) + 6);
+	const inProgress = today >= weekMonday && today < weekSunday;
+	const lastDay = inProgress ? today : weekSunday;
+	const daysElapsed = dayNumber(lastDay) - dayNumber(weekMonday) + 1;
 	const previousFrom = dayFromNumber(dayNumber(weekMonday) - 28);
 	requireDateRange(previousFrom, weekSunday, 35);
 	const [dashboard, goalHistory, recentWorkouts, healthRows] = await Promise.all([
 		loadDashboard(db, userId, timeZone),
-		loadGoalHistory(db, userId, weekSunday, 7),
+		loadGoalHistory(db, userId, lastDay, daysElapsed),
 		listWorkouts(db, userId, 500),
 		db
 			.select({
@@ -68,7 +73,7 @@ export async function buildWeeklyDigest(
 			.orderBy(asc(healthDailySummary.localDate))
 	]);
 	const records = recordsByDay(dashboard.nights, dashboard.trainingDays);
-	const current = periodShape(records, weekMonday, weekSunday);
+	const current = periodShape(records, weekMonday, lastDay);
 	const previous = periodShape(records, previousFrom, dayFromNumber(dayNumber(weekMonday) - 1));
 	const formatter = new Intl.DateTimeFormat('en-CA', {
 		timeZone,
@@ -122,7 +127,6 @@ export async function buildWeeklyDigest(
 		average: round(metric.values.reduce((sum, value) => sum + value, 0) / metric.values.length),
 		latest: metric.latest
 	}));
-	const readiness = sleepReadiness(records);
 
 	return {
 		empty:
@@ -132,16 +136,30 @@ export async function buildWeeklyDigest(
 			goalHistory.days.every((day) => day.status === 'rest') &&
 			healthDigest.length === 0,
 		data: {
-			week: { from: weekMonday, to: weekSunday },
+			week: { from: weekMonday, to: weekSunday, inProgress, daysElapsed },
 			current: {
 				...current,
 				googleSleepNights: googleNights.length,
 				googleAsleepHours: round(googleAsleepHours)
 			},
-			previousFourWeeks: previous,
+			// Per week, so it compares with one week rather than with the sum of four.
+			typicalPreviousWeek: {
+				from: previous.from,
+				to: previous.to,
+				qualityAverage: previous.qualityAverage,
+				asleepHours: previous.asleepHours,
+				efficiencyPercent: previous.efficiencyPercent,
+				nights: round(previous.nights / 4, 1),
+				workouts: round(previous.workouts / 4, 1),
+				trainingDays: round(previous.trainingDays / 4, 1),
+				volumeKg: round((previous.volumeKg ?? 0) / 4, 0)
+			},
 			goalCompletion: {
 				completeDays: goalHistory.days.filter((day) => day.allMet).length,
-				plannedDays: goalHistory.days.filter((day) => day.status !== 'rest').length,
+				// Today still counts as open, not as missed.
+				plannedDaysSoFar: goalHistory.days.filter(
+					(day) => day.status === 'done' || day.status === 'missed'
+				).length,
 				currentStreak: goalHistory.currentStreak,
 				bestStreak: goalHistory.bestStreak
 			},
@@ -151,9 +169,7 @@ export async function buildWeeklyDigest(
 				topExercises: [...exerciseCounts.entries()]
 					.sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
 					.slice(0, 5)
-					.map(([exercise, sessions]) => ({ exercise, sessions })),
-				restedTrainingDays: readiness?.restedDays ?? 0,
-				underSleptTrainingDays: readiness?.tiredDays ?? 0
+					.map(([exercise, sessions]) => ({ exercise, sessions }))
 			},
 			health: healthDigest
 		}

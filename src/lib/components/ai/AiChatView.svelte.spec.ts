@@ -70,6 +70,26 @@ describe('AI chat', () => {
 		await expect.element(dialog).not.toBeInTheDocument();
 	});
 
+	it('shows bold and lists instead of their markers, and names each source once', async () => {
+		mocks.messages = [
+			{
+				id: 'a',
+				role: 'assistant',
+				parts: [
+					{ type: 'text', text: '\n\n' },
+					{ type: 'tool-trainingSummary', toolCallId: '1', state: 'output-available' },
+					{ type: 'tool-trainingSummary', toolCallId: '2', state: 'output-available' },
+					{ type: 'text', text: 'You lifted **9,013 kg**.\n\n- Six workouts\n- One rest week' }
+				]
+			}
+		];
+		render(AiChatView, { chatId: CHAT });
+		await expect.element(page.getByText('9,013 kg', { exact: true })).toBeVisible();
+		await expect.element(page.getByText('**', { exact: false })).not.toBeInTheDocument();
+		expect(page.getByRole('listitem').elements()).toHaveLength(2);
+		expect(page.getByText('Looked at: training').elements()).toHaveLength(1);
+	});
+
 	it('names the data it looked at in the chosen language', async () => {
 		setLocale('es', { reload: false });
 		render(AiChatView, { chatId: CHAT });

@@ -148,7 +148,7 @@ describe('AI insights', () => {
 			generateInsight(
 				test.db,
 				fakeConfig({
-					headline: 'Recovered',
+					headline: 'You recovered well',
 					points: [
 						{ text: 'Point one', confidence: 'low' },
 						{ text: 'Point two', confidence: 'low' },

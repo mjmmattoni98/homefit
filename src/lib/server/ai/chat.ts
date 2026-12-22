@@ -11,7 +11,7 @@ import {
 import { and, asc, desc, eq } from 'drizzle-orm';
 import * as z from 'zod';
 import { weekdayIndex } from '#lib/daily-goals.js';
-import { mean } from '#lib/stats.js';
+import { MIN_COMPARED_NIGHTS, mean } from '#lib/stats.js';
 import {
 	mainNights,
 	recordsByDay,
@@ -29,6 +29,7 @@ import { loadGoalHistory } from '../daily-goals';
 import { getMetricTrend } from '../google-health/records';
 import { listExercises } from '../workouts';
 import { AiDisabledError, AiLimitError, AiNotFoundError, AiUnavailableError } from './errors';
+import { chatPrompt } from './prompts';
 import { isAiEnabled, recordAiLocale, type AiLocale } from './settings';
 import { consumeAiRequest, refundAiRequest } from './usage';
 
@@ -206,6 +207,7 @@ async function sleepRange(
 		quality: summary.quality,
 		asleepHours: summary.asleep === null ? null : Number((summary.asleep / 3600).toFixed(2)),
 		workouts: summary.workouts,
+		trainingDays: summary.trainingDays,
 		volumeKg: Number(summary.volume.toFixed(1)),
 		factors: sleepFactors(summary.nights, records).slice(0, 10)
 	};
@@ -238,22 +240,35 @@ export function buildChatTools(db: Database, userId: string, timeZone: string): 
 				const factors = sleepFactors(nights, records).filter((factor) =>
 					by === 'training' ? factor.kind === 'training' : factor.kind === 'note'
 				);
+				// Both sides of each comparison: with only the nights that have the factor, the answer
+				// would read as if there were no others.
+				const total = nights.reduce((sum, night) => sum + night.sleepQuality, 0);
 				return {
 					by,
-					groups: factors.map((factor) => ({
-						label: factor.note ?? 'training',
-						nights: factor.nights,
-						average: factor.average,
-						difference: factor.difference,
-						pValue: factor.p,
-						clear: factor.clear
-					}))
+					minimumNightsPerGroup: MIN_COMPARED_NIGHTS,
+					groups: factors.map((factor) => {
+						const otherNights = nights.length - factor.nights;
+						return {
+							label: factor.note ?? 'training days',
+							nights: factor.nights,
+							averageQuality: factor.nights === 0 ? null : factor.average,
+							otherNights,
+							otherNightsAverageQuality:
+								otherNights === 0 ? null : (total - factor.average * factor.nights) / otherNights,
+							comparison:
+								factor.difference === null
+									? 'too few nights to compare'
+									: factor.clear
+										? 'clear difference'
+										: 'no clear difference'
+						};
+					})
 				};
 			}
 		}),
 		trainingSummary: tool({
 			description:
-				'Summarize workouts, volume, and working days for an inclusive local-date range.',
+				'Summarize workouts, volume, and training days for an inclusive local-date range.',
 			inputSchema: rangeSchema,
 			execute: async ({ from, to }) => {
 				const result = await sleepRange(db, userId, timeZone, from, to);
@@ -261,6 +276,7 @@ export function buildChatTools(db: Database, userId: string, timeZone: string): 
 					from,
 					to,
 					workouts: result.workouts,
+					trainingDays: result.trainingDays,
 					volumeKg: result.volumeKg
 				};
 			}
@@ -324,13 +340,7 @@ export async function streamChat(
 		const modelMessages = await convertToModelMessages(prepared.messages, { tools });
 		const result = streamText({
 			model,
-			system: [
-				'You are HomeFit, a concise coach for the signed-in user’s own data.',
-				context.locale === 'es' ? 'Answer in Spanish.' : 'Answer in English.',
-				'Use only values returned by the read-only tools. Never diagnose or claim causation.',
-				'For small or weak comparisons, say the evidence is limited. Keep answers brief.',
-				'Do not claim you changed fitness data; chat tools are read-only.'
-			].join('\n'),
+			system: chatPrompt(context.locale, context.today, context.timeZone),
 			messages: modelMessages,
 			tools,
 			stopWhen: isStepCount(6),

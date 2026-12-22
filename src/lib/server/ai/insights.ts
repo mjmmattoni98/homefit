@@ -1,11 +1,11 @@
 import { and, desc, eq } from 'drizzle-orm';
-import { Output, generateText } from 'ai';
+import { NoObjectGeneratedError, Output, generateText } from 'ai';
 import { weekStart } from '#lib/days.js';
 import type { Period } from '#lib/overview.js';
 import { listGoals, createGoal } from '../daily-goals';
 import { aiInsight } from '../db/schema';
 import type { Database } from '../db/types';
-import type { AiConfig } from './config';
+import type { AiConfig, AiModel } from './config';
 import { buildExerciseDigest } from './digests/exercise';
 import { fingerprint } from './digests/fingerprint';
 import { buildGoalsDigest } from './digests/goals';
@@ -19,6 +19,7 @@ import {
 	AiUnavailableError
 } from './errors';
 import { insightPrompt } from './prompts';
+import { findWritingProblem } from './quality';
 import {
 	goalsInsightSchema,
 	insightSchema,
@@ -89,7 +90,7 @@ async function buildDigest(
 			if (!/^\d{4}-\d{2}-\d{2}$/.test(subject) || weekStart(subject) !== subject) {
 				throw new AiNotFoundError();
 			}
-			return buildWeeklyDigest(db, userId, context.timeZone, subject);
+			return buildWeeklyDigest(db, userId, context.timeZone, subject, context.today);
 	}
 }
 
@@ -160,6 +161,45 @@ async function sanitizeGoalAnswer(
 	return goalsInsightSchema.parse({ suggestions, handled: {} });
 }
 
+const MAX_ATTEMPTS = 3;
+
+/**
+ * Asks for an answer, and asks again when it does not fit the schema or is not fit to read. Small
+ * models now and then fill a field with a placeholder or their own notes.
+ */
+async function writeAnswer(
+	model: AiModel,
+	kind: AiInsightKind,
+	context: InsightContext,
+	data: unknown
+): Promise<InsightContent | GoalsAnswer> {
+	const prompt = insightPrompt(kind, context.locale, data, context.today);
+	const abortSignal = AbortSignal.timeout(75_000);
+	for (let attempt = 1; ; attempt++) {
+		let problem: string;
+		try {
+			const { output } = await generateText({
+				model,
+				system: prompt.system,
+				prompt: prompt.prompt,
+				output: Output.object({ schema: insightSchema(kind), name: `homefit_${kind}` }),
+				reasoning: 'low',
+				abortSignal,
+				maxRetries: 1
+			});
+			const found = findWritingProblem(kind, output, prompt.prompt);
+			if (found === null) return output;
+			problem = found;
+		} catch (cause) {
+			if (!NoObjectGeneratedError.isInstance(cause)) throw cause;
+			problem = 'does not fit the schema';
+		}
+		// The text may quote personal data, so the log only says which rule it broke.
+		console.warn(`[ai] ${kind} answer ${attempt} rejected: ${problem.split(':')[0]}`);
+		if (attempt === MAX_ATTEMPTS) throw new Error('The model kept returning unusable answers');
+	}
+}
+
 export async function generateInsight(
 	db: Database,
 	ai: AiConfig,
@@ -180,19 +220,11 @@ export async function generateInsight(
 
 	try {
 		const model = await ai.getModel();
-		const prompt = insightPrompt(kind, context.locale, digest.data);
-		const result = await generateText({
-			model,
-			system: prompt.system,
-			prompt: prompt.prompt,
-			output: Output.object({ schema: insightSchema(kind), name: `homefit_${kind}` }),
-			abortSignal: AbortSignal.timeout(60_000),
-			maxRetries: 1
-		});
+		const output = await writeAnswer(model, kind, context, digest.data);
 		const parsed =
 			kind === 'goals'
-				? await sanitizeGoalAnswer(db, userId, result.output as GoalsAnswer, context.today)
-				: (storedInsightSchema(kind).parse(result.output) as InsightContent);
+				? await sanitizeGoalAnswer(db, userId, output as GoalsAnswer, context.today)
+				: (storedInsightSchema(kind).parse(output) as InsightContent);
 		const digestFingerprint = fingerprint(digest.data);
 		await db
 			.insert(aiInsight)

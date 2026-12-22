@@ -52,6 +52,36 @@ describe('AI chat', () => {
 		await test.close();
 	});
 
+	it('saves every answer, in one chat and across chats', async () => {
+		const context = {
+			day: '2026-12-21',
+			today: '2026-12-21',
+			timeZone: 'UTC',
+			locale: 'en' as const
+		};
+		const ask = async (chatId: string | null, id: string) => {
+			const sent = await streamChat(
+				test.db,
+				streamingConfig(),
+				userId,
+				chatId,
+				userMessage(id, 'How did I sleep?'),
+				context,
+				new AbortController().signal
+			);
+			await sent.response.text();
+			return sent.chatId;
+		};
+		const first = await ask(null, 'user-1');
+		await ask(first, 'user-2');
+		const second = await ask(null, 'user-3');
+
+		const roles = async (id: string) =>
+			(await getChat(test.db, userId, id)).messages.map((message) => message.role);
+		expect(await roles(first)).toEqual(['user', 'assistant', 'user', 'assistant']);
+		expect(await roles(second)).toEqual(['user', 'assistant']);
+	});
+
 	it('streams and saves only authenticated chat history', async () => {
 		const otherUser = await createUser(test.db);
 		const { response, chatId } = await streamChat(

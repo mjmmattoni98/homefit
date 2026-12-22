@@ -9,4 +9,7 @@
 	<title>{m.ai_chat_title()}: {m.app_name()}</title>
 </svelte:head>
 
-<AiChatView chatId={data.chatId} />
+<!-- Each chat gets its own view, so opening another one never keeps the last one's messages. -->
+{#key data.chatId}
+	<AiChatView chatId={data.chatId} />
+{/key}

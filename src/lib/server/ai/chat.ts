@@ -342,6 +342,8 @@ export async function streamChat(
 			stream: result.stream,
 			tools,
 			originalMessages: prepared.messages,
+			// Answers are stored by this id; without it every one would be saved under ''.
+			generateMessageId: () => crypto.randomUUID(),
 			onEnd: async (event) => {
 				if (event.outcome.status !== 'completed' || event.isAborted || event.isCancelled === true) {
 					await refundAiRequest(db, userId, context.day);

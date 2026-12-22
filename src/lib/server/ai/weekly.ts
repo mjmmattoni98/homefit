@@ -55,7 +55,7 @@ export async function findDueWeeklySummaries(
 		if (weekStart(today) !== today || localHour(timeZone, now) < 7) continue;
 		const subject = dayFromNumber(dayNumber(today) - 7);
 		const [existing] = await db
-			.select({ id: aiInsight.id })
+			.select({ createdAt: aiInsight.createdAt })
 			.from(aiInsight)
 			.where(
 				and(
@@ -65,7 +65,8 @@ export async function findDueWeeklySummaries(
 				)
 			)
 			.limit(1);
-		if (existing === undefined) {
+		// A summary written before the week ended covers only part of it, so it is written again.
+		if (existing === undefined || localDate(timeZone, existing.createdAt) < today) {
 			due.push({
 				userId: account.userId,
 				timeZone,

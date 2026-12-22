@@ -86,6 +86,29 @@ describe('weekly AI summaries', () => {
 		]);
 	});
 
+	it('writes a week again when its summary dates from before it ended', async () => {
+		const userId = await createUser(test.db);
+		await test.db.insert(csvSettings).values({ userId, timeZone: 'Europe/Madrid' });
+		const monday = new Date('2026-12-21T07:15:00Z');
+		await test.db.insert(aiInsight).values({
+			userId,
+			kind: 'weekly',
+			subject: '2026-12-14',
+			content: { headline: 'So far', points: [], suggestions: [] },
+			fingerprint: 'hash',
+			locale: 'en',
+			model: 'test/model',
+			createdAt: new Date('2026-12-17T10:00:00Z')
+		});
+		expect(await findDueWeeklySummaries(test.db, monday)).toMatchObject([
+			{ subject: '2026-12-14' }
+		]);
+
+		// Written on Monday, after the week ended: complete, so it stays.
+		await test.db.update(aiInsight).set({ createdAt: new Date('2026-12-20T23:30:00Z') });
+		expect(await findDueWeeklySummaries(test.db, monday)).toEqual([]);
+	});
+
 	it('skips empty weeks, cleans usage, and generates without charging the account', async () => {
 		const userId = await createUser(test.db);
 		await test.db.insert(csvSettings).values({ userId, timeZone: 'UTC' });

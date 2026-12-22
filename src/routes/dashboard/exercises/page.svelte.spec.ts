@@ -32,7 +32,13 @@ vi.mock('#lib/remote/imports.remote.js', () => ({
 		ready: true
 	})
 }));
+vi.mock('#lib/remote/goals.remote.js', () => ({
+	getGoalDay: vi.fn(),
+	getGoalHistory: vi.fn(),
+	getGoals: vi.fn()
+}));
 vi.mock('#lib/remote/ai.remote.js', () => ({
+	listWeeklySummaries: vi.fn(),
 	getAiStatus: () => ({
 		current: { configured: false, enabled: true, remaining: 0, limit: 50 },
 		ready: true

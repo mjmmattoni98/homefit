@@ -32,7 +32,10 @@ vi.mock('#lib/remote/ai.remote.js', () => ({
 		refresh: vi.fn()
 	}),
 	getChat: () => ({ current: { messages: mocks.messages }, ready: true }),
-	deleteChat: mocks.remove
+	deleteChat: (id: string) => {
+		const result = Promise.resolve(mocks.remove(id));
+		return Object.assign(result, { updates: () => result });
+	}
 }));
 
 const fromEnd = () =>

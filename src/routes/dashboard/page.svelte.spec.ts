@@ -33,7 +33,8 @@ vi.mock('#lib/remote/imports.remote.js', () => ({
 }));
 vi.mock('#lib/remote/goals.remote.js', () => ({
 	getGoalDay: () => ({ ready: true }),
-	getGoalHistory: () => ({ ready: true })
+	getGoalHistory: () => ({ ready: true }),
+	getGoals: () => ({ ready: true })
 }));
 vi.mock('#lib/remote/ai.remote.js', () => ({
 	getAiStatus: () => ({

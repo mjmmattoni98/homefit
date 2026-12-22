@@ -11,7 +11,14 @@
 	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import { Switch } from '#lib/components/ui/switch/index.js';
-	import { deleteAiHistory, getAiStatus, setAiEnabled } from '#lib/remote/ai.remote.js';
+	import {
+		deleteAiHistory,
+		getAiStatus,
+		getInsight,
+		listChats,
+		listWeeklySummaries,
+		setAiEnabled
+	} from '#lib/remote/ai.remote.js';
 
 	let { form } = $props();
 
@@ -62,7 +69,7 @@
 		aiError = false;
 		pending = 'ai-history';
 		try {
-			await deleteAiHistory();
+			await deleteAiHistory().updates(getInsight, listWeeklySummaries, listChats);
 			aiDeleteOpen = false;
 		} catch {
 			aiError = true;

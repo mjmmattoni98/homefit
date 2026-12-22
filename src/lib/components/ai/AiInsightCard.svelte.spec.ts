@@ -2,6 +2,7 @@ import { page } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import AiInsightCard from './AiInsightCard.svelte';
+import { getAiStatus, listWeeklySummaries } from '#lib/remote/ai.remote.js';
 
 const mocks = vi.hoisted(() => ({
 	status: {
@@ -17,15 +18,37 @@ const mocks = vi.hoisted(() => ({
 	},
 	generate: vi.fn(),
 	accept: vi.fn(),
-	dismiss: vi.fn()
+	dismiss: vi.fn(),
+	/** What each command asked the server to refresh. */
+	updates: vi.fn()
 }));
+
+/** A remote command: a promise that also takes the queries to refresh. */
+function command(run: (...args: unknown[]) => unknown) {
+	return (...args: unknown[]) => {
+		const result = Promise.resolve(run(...args));
+		result.catch(() => {});
+		return Object.assign(result, {
+			updates: (...queries: unknown[]) => {
+				mocks.updates(...queries);
+				return result;
+			}
+		});
+	};
+}
 
 vi.mock('#lib/remote/ai.remote.js', () => ({
 	getAiStatus: () => ({ current: mocks.status, ready: true }),
-	getInsight: () => ({ current: mocks.insight, ready: true }),
-	generateInsight: mocks.generate,
-	acceptSuggestion: mocks.accept,
-	dismissSuggestion: mocks.dismiss
+	getInsight: (input: unknown) => ({ input, current: mocks.insight, ready: true }),
+	listWeeklySummaries: () => ({ current: [], ready: true }),
+	generateInsight: command(mocks.generate),
+	acceptSuggestion: command(mocks.accept),
+	dismissSuggestion: command(mocks.dismiss)
+}));
+vi.mock('#lib/remote/goals.remote.js', () => ({
+	getGoalDay: vi.fn(),
+	getGoalHistory: vi.fn(),
+	getGoals: vi.fn()
 }));
 
 describe('AI insight card', () => {
@@ -35,6 +58,7 @@ describe('AI insight card', () => {
 		mocks.generate.mockReset();
 		mocks.accept.mockReset();
 		mocks.dismiss.mockReset();
+		mocks.updates.mockReset();
 	});
 
 	it('shows the action when there is no saved answer', async () => {
@@ -47,6 +71,23 @@ describe('AI insight card', () => {
 		});
 		await page.getByRole('button', { name: 'Explain' }).click();
 		expect(mocks.generate).toHaveBeenCalledWith({ kind: 'sleep', subject: '7' });
+		// Without these the answer is saved but never appears.
+		expect(mocks.updates).toHaveBeenCalledWith(
+			expect.objectContaining({ input: { kind: 'sleep', subject: '7' } }),
+			getAiStatus
+		);
+	});
+
+	it('also refreshes the list of weeks after a weekly summary', async () => {
+		render(AiInsightCard, {
+			kind: 'weekly',
+			subject: '2026-12-14',
+			title: 'Weekly summary',
+			description: 'A review.',
+			action: 'Write summary'
+		});
+		await page.getByRole('button', { name: 'Write summary' }).click();
+		expect(mocks.updates.mock.calls[0]).toContain(listWeeklySummaries);
 	});
 
 	it('shows confidence, stale and next-session state for a saved answer', async () => {
@@ -103,6 +144,7 @@ describe('AI insight card', () => {
 		});
 		await page.getByRole('button', { name: 'Accept' }).click();
 		expect(mocks.accept).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111');
+		expect(mocks.updates.mock.calls[0]).toHaveLength(4);
 	});
 
 	it('says so when every goal suggestion has been answered', async () => {

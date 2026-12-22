@@ -19,11 +19,12 @@
 	const currentMonday = $derived(today ? weekStart(today) : '');
 	const previousMonday = $derived(currentMonday ? dayFromNumber(dayNumber(currentMonday) - 7) : '');
 	const summaries = $derived(summariesQuery?.current ?? []);
-	const targetMonday = $derived(
-		previousMonday && !summaries.some((summary) => summary.subject === previousMonday)
-			? previousMonday
-			: currentMonday
+	// Last week's summary stays on top once it is written; the week in progress is offered below it.
+	const lastWeekWritten = $derived(summaries.some((summary) => summary.subject === previousMonday));
+	const showCurrentWeek = $derived(
+		lastWeekWritten || summaries.some((summary) => summary.subject === currentMonday)
 	);
+	const earlier = $derived(summaries.filter((summary) => summary.subject < previousMonday));
 </script>
 
 <svelte:head>
@@ -44,17 +45,28 @@
 	{/if}
 </div>
 
-{#if targetMonday}
+{#if previousMonday}
 	<!-- The page header above already ends in a rule. -->
 	<div class="mt-3 [&>section]:border-t-0">
 		<AiInsightCard
 			kind="weekly"
-			subject={targetMonday}
+			subject={previousMonday}
 			title={m.ai_weekly_title()}
 			description={m.ai_weekly_description()}
 			action={m.ai_weekly_write()}
 		/>
 	</div>
+	{#if showCurrentWeek}
+		<div class="mt-14">
+			<AiInsightCard
+				kind="weekly"
+				subject={currentMonday}
+				title={m.ai_week_so_far_title()}
+				description={m.ai_week_so_far_description()}
+				action={m.ai_weekly_write()}
+			/>
+		</div>
+	{/if}
 {:else}
 	<Skeleton class="mt-10 h-56 w-full" />
 {/if}
@@ -65,7 +77,7 @@
 	<section aria-labelledby="weekly-history-title" class="min-w-0">
 		<h2 id="weekly-history-title" class="text-2xl">{m.ai_weekly_history()}</h2>
 		<div class="mt-4 border-t border-ink">
-			{#each summaries.filter((summary) => summary.subject !== targetMonday) as summary (summary.subject)}
+			{#each earlier as summary (summary.subject)}
 				<details class="border-b border-rule">
 					<summary class="cursor-pointer py-3">
 						<span class="font-medium">
@@ -100,7 +112,7 @@
 					{/if}
 				</details>
 			{:else}
-				<p class="pt-3 text-sm text-ink-3">{m.ai_weekly_empty()}</p>
+				<p class="pt-3 text-sm text-ink-3">{m.ai_weekly_history_empty()}</p>
 			{/each}
 		</div>
 	</section>

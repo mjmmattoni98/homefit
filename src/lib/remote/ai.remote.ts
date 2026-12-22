@@ -108,8 +108,8 @@ export const generateInsight = command(
 		);
 		await Promise.all([
 			requested(getInsight, 2).refreshAll(),
-			requested(getAiStatus, 0).refreshAll(),
-			...(kind === 'weekly' ? [requested(listWeeklySummaries, 0).refreshAll()] : [])
+			requested(getAiStatus, 1).refreshAll(),
+			requested(listWeeklySummaries, 1).refreshAll()
 		]);
 		return result;
 	}
@@ -151,7 +151,7 @@ export const deleteChat = command(chatId, async (id) => {
 	const { userId } = context();
 	await requireEnabled(userId);
 	await guarded(() => removeChat(db, userId, id));
-	await requested(listChats, 0).refreshAll();
+	await requested(listChats, 1).refreshAll();
 });
 
 export const setAiEnabled = command(v.boolean(), async (enabled) => {
@@ -166,7 +166,7 @@ export const deleteAiHistory = command(async () => {
 	await deleteHistory(db, userId);
 	await Promise.all([
 		requested(getInsight, 2).refreshAll(),
-		requested(listWeeklySummaries, 0).refreshAll(),
-		requested(listChats, 0).refreshAll()
+		requested(listWeeklySummaries, 1).refreshAll(),
+		requested(listChats, 1).refreshAll()
 	]);
 });

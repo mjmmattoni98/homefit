@@ -7,8 +7,10 @@
 		dismissSuggestion,
 		generateInsight,
 		getAiStatus,
-		getInsight
+		getInsight,
+		listWeeklySummaries
 	} from '#lib/remote/ai.remote.js';
+	import { getGoalDay, getGoalHistory, getGoals } from '#lib/remote/goals.remote.js';
 	import type { AiInsightKind, ExerciseInsightContent } from '#lib/server/ai/schemas.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -86,7 +88,13 @@
 		notEnough = false;
 		limitReached = false;
 		try {
-			await generateInsight({ kind, subject });
+			// The server only refreshes what the page asks for: this answer, the requests left, and
+			// the list of weeks.
+			await generateInsight({ kind, subject }).updates(
+				getInsight({ kind, subject }),
+				getAiStatus,
+				...(kind === 'weekly' ? [listWeeklySummaries] : [])
+			);
 		} catch (cause) {
 			const code = (cause as { status?: number })?.status;
 			if (code === 400) notEnough = true;
@@ -101,8 +109,10 @@
 		pendingSuggestion = id;
 		failed = false;
 		try {
-			if (accepted) await acceptSuggestion(id);
-			else await dismissSuggestion(id);
+			const answer = getInsight({ kind, subject });
+			if (accepted) {
+				await acceptSuggestion(id).updates(answer, getGoalDay, getGoalHistory, getGoals);
+			} else await dismissSuggestion(id).updates(answer);
 		} catch {
 			failed = true;
 		} finally {
@@ -153,6 +163,7 @@
 
 		<div class="mt-4 flex max-w-[75ch] flex-col gap-4">
 			{#if writing}
+				<p class="text-sm text-ink-2" role="status">{m.ai_insight_writing_hint()}</p>
 				<div class="flex flex-col gap-3" aria-busy="true" aria-label={m.ai_insight_writing()}>
 					<Skeleton class="h-5 w-2/3" />
 					<Skeleton class="h-4 w-full" />

@@ -22,7 +22,13 @@ vi.mock('#lib/remote/ai.remote.js', () => ({
 		refresh: vi.fn()
 	}),
 	setAiEnabled: mocks.setAiEnabled,
-	deleteAiHistory: mocks.deleteAiHistory
+	getInsight: vi.fn(),
+	listChats: vi.fn(),
+	listWeeklySummaries: vi.fn(),
+	deleteAiHistory: () => {
+		const result = Promise.resolve(mocks.deleteAiHistory());
+		return Object.assign(result, { updates: () => result });
+	}
 }));
 
 // Use SvelteKit's real enhancement and native form submission; replace the response update

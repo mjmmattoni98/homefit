@@ -87,8 +87,7 @@
 	async function remove(id: string) {
 		deleting = id;
 		try {
-			await deleteChat(id);
-			await chatsQuery?.refresh();
+			await deleteChat(id).updates(listChats);
 			if (id === chatId) await goto(resolve('/dashboard/coach/chat'));
 		} finally {
 			deleting = null;

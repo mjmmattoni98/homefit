@@ -172,7 +172,7 @@
 {/snippet}
 
 {#snippet chatList()}
-	<div class="flex min-h-0 flex-col gap-3">
+	<div class="flex min-h-0 w-full min-w-0 flex-col gap-3">
 		<div class="flex items-center justify-between gap-2">
 			<h2 class="text-lg">{m.ai_chat_sidebar()}</h2>
 			<a

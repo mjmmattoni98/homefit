@@ -47,6 +47,8 @@ export async function buildSleepDigest(
 			period,
 			from: summary.from,
 			to: summary.to,
+			// Every `...Change` below is against the period before this one, not within it.
+			changesComparedWith: summary.comparable ? `the ${period} days before ${summary.from}` : null,
 			sleep: {
 				sleepCycleNights: summary.nights.length,
 				googleNights: totalGoogleNights,

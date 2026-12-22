@@ -105,6 +105,31 @@ describe('AI insight card', () => {
 		expect(mocks.accept).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111');
 	});
 
+	it('says so when every goal suggestion has been answered', async () => {
+		const id = '11111111-1111-4111-8111-111111111111';
+		mocks.insight = {
+			createdAt: new Date('2026-12-21T12:00:00Z'),
+			stale: false,
+			content: {
+				suggestions: [
+					{ id, name: 'Walk', unit: 'minutes', target: 20, reason: 'Recent activity.' }
+				],
+				handled: { [id]: 'accepted' }
+			}
+		};
+		render(AiInsightCard, {
+			kind: 'goals',
+			subject: '',
+			title: 'Goal suggestions',
+			description: 'Small daily targets.',
+			action: 'Suggest goals'
+		});
+		await expect.element(page.getByRole('heading', { name: 'Goal suggestions' })).toBeVisible();
+		await expect
+			.element(page.getByText('All suggestions handled. Refresh for new ones.'))
+			.toBeInTheDocument();
+	});
+
 	it('disables generation at the daily limit', async () => {
 		mocks.status = { configured: true, enabled: true, remaining: 0, limit: 50 };
 		render(AiInsightCard, {

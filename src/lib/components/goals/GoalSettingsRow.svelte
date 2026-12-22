@@ -83,7 +83,9 @@
 			<span
 				class={cn(
 					'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[4px] border',
-					goal.tracksSpeed ? 'border-sun bg-sun text-white' : 'border-rule-2 bg-transparent'
+					goal.tracksSpeed
+						? 'border-primary bg-primary text-primary-foreground'
+						: 'border-rule-2 bg-transparent'
 				)}
 				aria-hidden="true"
 			>

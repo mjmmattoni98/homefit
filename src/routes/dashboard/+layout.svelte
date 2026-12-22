@@ -20,7 +20,7 @@
 	import HeartPulseIcon from '@lucide/svelte/icons/heart-pulse';
 	import TargetIcon from '@lucide/svelte/icons/target';
 	import UploadIcon from '@lucide/svelte/icons/upload';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import MessageCircleIcon from '@lucide/svelte/icons/message-circle';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import MenuIcon from '@lucide/svelte/icons/menu';
 	import type { Component } from 'svelte';
@@ -55,7 +55,7 @@
 		{ href: '/dashboard/today', label: m.nav_today(), icon: TargetIcon },
 		{ href: '/dashboard/exercises', label: m.nav_exercises(), icon: DumbbellIcon },
 		...(showCoach
-			? [{ href: '/dashboard/coach' as const, label: m.nav_coach(), icon: SparklesIcon }]
+			? [{ href: '/dashboard/coach' as const, label: m.nav_coach(), icon: MessageCircleIcon }]
 			: []),
 		...(showHealth
 			? [{ href: '/dashboard/health' as const, label: m.nav_health(), icon: HeartPulseIcon }]

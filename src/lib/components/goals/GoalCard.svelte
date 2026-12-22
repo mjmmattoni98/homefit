@@ -63,22 +63,20 @@
 
 <article class="flex flex-col gap-4 border-t border-rule pt-5" aria-labelledby="goal-{goal.id}">
 	<header class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-		<h3 id="goal-{goal.id}" class="flex items-center gap-2 text-xl">
+		<h2 id="goal-{goal.id}" class="flex items-center gap-2 text-xl">
 			{goal.name}
 			{#if goal.met}
 				<CheckIcon class="size-5 text-success" aria-hidden="true" />
 				<span class="sr-only">{m.goals_met()}</span>
 			{/if}
-		</h3>
+		</h2>
 		<p class="text-sm text-ink-2 tabular-nums">
 			{m.goals_progress({
 				total: formatNumber(goal.total),
 				target: formatNumber(goal.target),
 				unit
-			})}
-			{#if goal.tracksSpeed}
-				<span class="text-ink">
-					· {m.goals_distance({ distance: formatNumber(goal.distanceKm ?? 0, 2) })}
+			})}{#if goal.tracksSpeed}<span class="text-ink"
+					>, {m.goals_distance({ distance: formatNumber(goal.distanceKm ?? 0, 2) })}
 				</span>
 			{/if}
 		</p>
@@ -90,22 +88,29 @@
 		aria-label={goal.name}
 	/>
 	{#if goal.tracksSpeed}
-		<label class="flex items-center gap-2 text-sm text-ink-2">
-			{m.goals_speed()}
-			<Input
-				type="number"
-				inputmode="decimal"
-				min={MIN_SPEED_KMH}
-				max={MAX_SPEED_KMH}
-				step="0.1"
-				aria-label={m.goals_speed_for({ name: goal.name })}
-				aria-invalid={speed !== null && speed !== '' && speedTenths === null}
-				class="h-8 w-24"
-				disabled={pending}
-				bind:value={speed}
-			/>
-			{m.goals_speed_unit()}
-		</label>
+		<div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-2">
+			<label class="flex items-center gap-2">
+				{m.goals_speed()}
+				<Input
+					type="number"
+					inputmode="decimal"
+					min={MIN_SPEED_KMH}
+					max={MAX_SPEED_KMH}
+					step="0.1"
+					aria-label={m.goals_speed_for({ name: goal.name })}
+					aria-describedby={canAdd ? undefined : `goal-${goal.id}-speed-hint`}
+					aria-invalid={speed !== null && speed !== '' && speedTenths === null}
+					class="h-8 w-24"
+					disabled={pending}
+					bind:value={speed}
+				/>
+				{m.goals_speed_unit()}
+			</label>
+			{#if !canAdd}
+				<!-- Says why the buttons below are off. -->
+				<p id="goal-{goal.id}-speed-hint">{m.goals_speed_needed()}</p>
+			{/if}
+		</div>
 	{/if}
 	<div class="flex flex-wrap items-center gap-2">
 		{#each QUICK_AMOUNTS[goal.unit] as amount (amount)}

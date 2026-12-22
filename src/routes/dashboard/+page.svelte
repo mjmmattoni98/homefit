@@ -9,7 +9,6 @@
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
-	import * as Card from '#lib/components/ui/card/index.js';
 	import AiInsightCard from '#lib/components/ai/AiInsightCard.svelte';
 	import CircadianSleepChart from '#lib/components/dashboard/CircadianSleepChart.svelte';
 	import KpiStrip from '#lib/components/dashboard/KpiStrip.svelte';
@@ -43,7 +42,7 @@
 	import { compareSleepSources } from '#lib/sleep-sources.js';
 	import { browserTimeZone, rememberTimeZone } from '#lib/time-zone.js';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
+	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 
 	// Comparing nights with and without a factor needs a fair number of them; shorter periods use
 	// every night instead.
@@ -204,30 +203,24 @@
 			<TodayGoalsCard />
 		</div>
 	{/if}
+	{#if latestWeekly && 'headline' in latestWeekly.content}
+		<!-- A second row under the goals: this week's summary, one line. -->
+		<a
+			href={resolve('/dashboard/coach')}
+			class="group flex items-baseline gap-x-5 border-b border-rule py-3 text-sm text-ink-2 hover:text-foreground"
+		>
+			<span class="shrink-0 text-base font-medium text-foreground">{m.ai_weekly_title()}</span>
+			<span class="min-w-0 truncate">{latestWeekly.content.headline}</span>
+			<ArrowRightIcon
+				class="ml-auto size-4 shrink-0 self-center transition-transform duration-(--dur-micro) group-hover:translate-x-0.5"
+				aria-hidden="true"
+			/>
+		</a>
+	{/if}
 </div>
 
 {#if page.data.googleHealthEnabled}
 	<HealthSyncBanner />
-{/if}
-
-{#if latestWeekly && 'headline' in latestWeekly.content}
-	<Card.Root size="sm" class="mt-5 border-sun/40">
-		<Card.Header>
-			<Card.Title class="flex items-center gap-2">
-				<SparklesIcon data-icon="inline-start" />
-				{m.ai_coach_title()}
-			</Card.Title>
-			<Card.Description>{latestWeekly.content.headline}</Card.Description>
-			<Card.Action>
-				<a
-					href={resolve('/dashboard/coach')}
-					class={buttonVariants({ variant: 'outline', size: 'sm' })}
-				>
-					{m.nav_coach()}
-				</a>
-			</Card.Action>
-		</Card.Header>
-	</Card.Root>
 {/if}
 
 <!-- One period drives every figure below, so its tabs and dates stay in view while scrolling. -->
@@ -294,12 +287,11 @@
 	<!-- The horizon: the period's training above the line, its nights below it. -->
 	<section class="bleed" aria-label={m.chart_title()}>
 		{#if hasPrimaryPeriodData}
-			<div class="flex flex-col gap-8 pt-9 pb-7 lg:flex-row lg:items-end lg:justify-between">
-				<div class="min-w-0 lg:max-w-[22rem]">
-					<h2 id="sleep-training-title" class="text-2xl">{m.chart_title()}</h2>
-					<p class="mt-2 text-sm text-ink-3">{m.chart_hint()}</p>
-					<p class="mt-2 text-sm text-ink-3">{m.overview_source_labels()}</p>
-				</div>
+			<!-- Only the title and the figures stand before the chart; how to read it comes after. -->
+			<div
+				class="flex flex-col gap-5 pt-7 pb-5 sm:gap-8 sm:pt-9 sm:pb-7 lg:flex-row lg:items-end lg:justify-between"
+			>
+				<h2 id="sleep-training-title" class="text-2xl">{m.chart_title()}</h2>
 				<KpiStrip side="day" {summary} {points} {comparedWith} />
 			</div>
 			<p class="flex items-center gap-2 pb-3 text-sm text-ink-2">
@@ -326,25 +318,43 @@
 		<div class="bleed bg-night text-moon">
 			{#if summary.nights.length > 0}
 				<div class="flex flex-col gap-8 pt-4 pb-12">
-					<ul class="flex flex-wrap gap-x-6 gap-y-2 text-sm text-moon-2">
-						<li class="flex items-center gap-2">
-							<span class="size-2.5 bg-sleep" aria-hidden="true"></span>
-							{qualityLegend}
-						</li>
-						<li class="flex items-center gap-2">
-							<span class="h-[3px] w-4 bg-moon" aria-hidden="true"></span>
-							{trendLegend}
-						</li>
-						<li class="flex items-center gap-2">
-							<span class="h-px w-4 bg-moon" aria-hidden="true"></span>
-							{m.chart_period_average()}
-						</li>
-					</ul>
+					<div class="flex flex-col gap-3 text-sm text-moon-2">
+						<ul class="flex flex-wrap gap-x-6 gap-y-2">
+							<li class="flex items-center gap-2">
+								<span class="size-2.5 bg-sleep" aria-hidden="true"></span>
+								{qualityLegend}
+							</li>
+							<li class="flex items-center gap-2">
+								<span class="h-[3px] w-4 bg-moon" aria-hidden="true"></span>
+								{trendLegend}
+							</li>
+							{#if summary.quality !== null}
+								<li class="flex items-center gap-2">
+									<span class="h-px w-4 bg-moon" aria-hidden="true"></span>
+									{m.chart_period_average_value({ value: Math.round(summary.quality) })}
+								</li>
+							{/if}
+						</ul>
+						<p class="max-w-[75ch]">{m.chart_night_direction()} {m.chart_hint()}</p>
+						<p>
+							{m.overview_source_labels()}
+							{#if showSleepSources}
+								<a
+									href={resolve('/dashboard/health')}
+									class="text-moon underline decoration-moon-2/60 hover:decoration-sun"
+								>
+									{m.overview_compare_link()}
+								</a>
+							{/if}
+						</p>
+					</div>
 					<KpiStrip side="night" {summary} {points} {comparedWith} />
 				</div>
 			{/if}
 
-			{#if showSleepSources && sleepComparison !== null}
+			<!-- Health compares the two trackers. Without Sleep Cycle nights in the period, Google
+			     Health is the only sleep there is to show, so the comparison stands in here. -->
+			{#if summary.nights.length === 0 && showSleepSources && sleepComparison !== null}
 				<SleepSourcesChart comparison={sleepComparison} embedded />
 			{/if}
 
@@ -372,7 +382,7 @@
 		{/if}
 	</div>
 	{#if summary.nights.length > 0}
-		<div class="mt-14">
+		<div class="mt-14 empty:hidden">
 			<AiInsightCard
 				kind="sleep"
 				subject={String(period)}

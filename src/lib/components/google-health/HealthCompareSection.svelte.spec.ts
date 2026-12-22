@@ -1,0 +1,48 @@
+import { page, userEvent } from 'vitest/browser';
+import { describe, expect, it } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import type { ComponentProps } from 'svelte';
+import HealthCompareSection from './HealthCompareSection.svelte';
+import '../../../routes/layout.css';
+
+type Metric = ComponentProps<typeof HealthCompareSection>['metrics'][number];
+
+function metric(dataType: string, primaryUnit: string, values: number[]): Metric {
+	const trend = values.map((value, index) => ({
+		localDate: `2026-12-0${index + 1}`,
+		count: 1,
+		latestValue: value,
+		latestTimestamp: null,
+		sum: value,
+		average: value,
+		min: value,
+		max: value,
+		durationSeconds: null
+	}));
+	return {
+		dataType,
+		category: 'activity',
+		aggregation: 'sum',
+		primaryUnit,
+		trend
+	} as unknown as Metric;
+}
+
+describe('HealthCompareSection', () => {
+	it('lets the keyboard inspect each day', async () => {
+		render(HealthCompareSection, {
+			metrics: [
+				metric('steps', 'steps', [4000, 5000, 6000, 7000]),
+				metric('total-calories', 'kcal', [2100, 2200, 2300, 2400])
+			]
+		});
+		const chart = page.getByRole('slider');
+		await expect.element(chart).toHaveAttribute('aria-valuenow', '3');
+		(chart.element() as HTMLElement).focus();
+		await userEvent.keyboard('{Home}{ArrowRight}');
+		await expect.element(chart).toHaveAttribute('aria-valuenow', '1');
+		await expect
+			.element(chart)
+			.toHaveAttribute('aria-valuetext', expect.stringMatching(/Dec 2.*5,000.*2,200/));
+	});
+});

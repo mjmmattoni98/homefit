@@ -178,6 +178,21 @@ describe('chartPoints', () => {
 		expect(points[2]).toMatchObject({ quality: null, trend: 70, workouts: 2 });
 	});
 
+	it('gives each point the workload ratio of its last day, so the last one is the headline figure', () => {
+		const loaded = recordsByDay(
+			[],
+			['2026-10-01', '2026-10-10', '2026-10-20', '2026-10-27'].map((day) => training(day, 1000))
+		);
+		const points = chartPoints(loaded, '2026-10-20', '2026-10-28', 'day');
+		expect(points.map((point) => point.workloadRatio)).toEqual(
+			points.map((point) => workloadRatio(loaded, point.to))
+		);
+		// A rest day keeps a ratio; it does not drop to zero as the day's volume does.
+		expect(points.at(-1)).toMatchObject({ volume: 0 });
+		expect(points.at(-1)?.workloadRatio).toBe(summarizePeriod(loaded, '2026-10-28', 7).acwr);
+		expect(points.at(-1)?.workloadRatio).toBeGreaterThan(0);
+	});
+
 	it('groups days into Monday-based weeks', () => {
 		// 2026-10-19 and 2026-10-26 are Mondays.
 		const points = chartPoints(records, '2026-10-18', '2026-10-27', 'week');

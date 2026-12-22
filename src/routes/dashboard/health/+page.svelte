@@ -22,27 +22,39 @@
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 
 	const OVERVIEW_DAYS = 30;
+	const SLEEP_PERIODS = [30, 90, 365] as const;
+
+	type SleepWindow = Awaited<ReturnType<typeof getSleepWindow>>;
 
 	const overviewQuery = getOverview(OVERVIEW_DAYS);
 	const categoriesQuery = getCategories();
 	// Without a time zone cookie the server would date nights in UTC and the browser would ask again.
+	let sleepDays = $state<number>(OVERVIEW_DAYS);
 	const sleepQuery = $derived(
-		page.data.timeZoneKnown || browser ? getSleepWindow(OVERVIEW_DAYS) : null
+		page.data.timeZoneKnown || browser ? getSleepWindow(sleepDays) : null
 	);
 
 	const overview = $derived(overviewQuery.current);
 	const categories = $derived(categoriesQuery.current ?? []);
-	const sleep = $derived(sleepQuery?.current);
+	// Keep the last period on screen while the next one loads, so the panel does not collapse.
+	let lastSleep: { days: number; data: SleepWindow } | null = null;
+	const sleep = $derived.by(() => {
+		const data = sleepQuery?.current;
+		if (data !== undefined) lastSleep = { days: sleepDays, data };
+		return lastSleep;
+	});
 
 	const sleepComparison = $derived.by(() => {
-		if (!sleep || (sleep.nights.length === 0 && sleep.googleSleepNights.length === 0)) return null;
-		const from = dayFromNumber(dayNumber(sleep.today) - OVERVIEW_DAYS + 1);
+		if (sleep === null) return null;
+		const { days, data } = sleep;
+		if (data.nights.length === 0 && data.googleSleepNights.length === 0) return null;
+		const from = dayFromNumber(dayNumber(data.today) - days + 1);
 		return compareSleepSources(
-			sleep.nights,
-			sleep.googleSleepNights,
-			sleep.timeZone,
+			data.nights,
+			data.googleSleepNights,
+			data.timeZone,
 			from,
-			sleep.today
+			data.today
 		);
 	});
 	const recentActivity = $derived(overview?.recentActivity ?? []);
@@ -251,7 +263,12 @@
 
 	{#if sleepComparison !== null}
 		<div class="mt-16">
-			<SleepSourcesChart comparison={sleepComparison} />
+			<SleepSourcesChart
+				comparison={sleepComparison}
+				days={sleepDays}
+				dayOptions={SLEEP_PERIODS}
+				ondayschange={(next) => (sleepDays = next)}
+			/>
 		</div>
 	{/if}
 

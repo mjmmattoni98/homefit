@@ -2,10 +2,12 @@
 	import Measure from '#lib/components/Measure.svelte';
 	import { CHART_COLORS } from '#lib/charts.js';
 	import { formatNumber, formatSigned } from '#lib/format.js';
-	import type {
-		SleepReadinessSummary,
-		VitalsReadinessSummary,
-		WorkoutTimingBucket
+	import {
+		GOOD_SLEEP_HOURS,
+		GOOD_SLEEP_QUALITY,
+		type SleepReadinessSummary,
+		type VitalsReadinessSummary,
+		type WorkoutTimingBucket
 	} from '#lib/overview.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
@@ -69,7 +71,11 @@
 							<div>
 								<div class="flex items-baseline justify-between gap-4 text-sm">
 									<dt class="text-ink-2">
-										{m.readiness_well_rested({ days: readiness.restedDays })}
+										{m.readiness_well_rested({
+											quality: GOOD_SLEEP_QUALITY,
+											hours: formatNumber(GOOD_SLEEP_HOURS, 1),
+											days: readiness.restedDays
+										})}
 									</dt>
 									<dd class="font-medium text-ink">
 										{formatNumber(readiness.restedMeanVolume)} kg
@@ -138,7 +144,7 @@
 									<div class="flex shrink-0 items-center gap-3">
 										<div class="hidden h-1.5 w-16 bg-rule sm:block" aria-hidden="true">
 											<div
-												class="h-full bg-sleep"
+												class="h-full bg-ink-2"
 												style:width="{Math.min(100, Math.max(0, bucket.meanQuality))}%"
 											></div>
 										</div>

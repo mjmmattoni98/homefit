@@ -84,6 +84,20 @@ describe('GoalCard', () => {
 		expect(onadd.mock.calls[1]).toEqual([{ amount: 5, speedKmh: 3.5 }]);
 	});
 
+	it('says a speed is needed while the amounts are off for lack of one', async () => {
+		render(GoalCard, {
+			goal: goal({ name: 'Walking pad', unit: 'minutes', tracksSpeed: true, distanceKm: 0 }),
+			onadd: () => {},
+			onundo: () => {}
+		});
+		const speed = page.getByLabelText('Speed for Walking pad');
+		await expect.element(speed).toHaveAccessibleDescription('Enter your speed to log time.');
+		await expect.element(page.getByRole('button', { name: '+5 min' })).toBeDisabled();
+		await speed.fill('4');
+		await expect.element(page.getByRole('button', { name: '+5 min' })).toBeEnabled();
+		await expect.element(page.getByText('Enter your speed to log time.')).not.toBeInTheDocument();
+	});
+
 	it('disables undo without entries and every action while pending', async () => {
 		const screen = await render(GoalCard, {
 			goal: goal({ total: 0, entries: [] }),

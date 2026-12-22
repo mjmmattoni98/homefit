@@ -24,7 +24,7 @@
 
 <Card.Root class="shadow-lift">
 	<Card.Header>
-		<Card.Title class="text-xl">{m.auth_sign_up_title()}</Card.Title>
+		<Card.Title class="text-xl"><h1>{m.auth_sign_up_title()}</h1></Card.Title>
 		<Card.Description>{m.auth_sign_up_description()}</Card.Description>
 	</Card.Header>
 	<Card.Content>

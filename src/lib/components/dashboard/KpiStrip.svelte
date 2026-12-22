@@ -68,11 +68,11 @@
 		if (summary.acwr !== null) {
 			list.push({
 				label: m.kpi_acwr(),
-				value: `${summary.acwr.toFixed(2)} x`,
+				value: `${formatNumber(summary.acwr, 2, 2)} x`,
 				change: null,
 				unit: 'relative',
 				hint: acwrHint,
-				spark: points.map((point) => point.volume),
+				spark: points.map((point) => point.workloadRatio),
 				kind: 'line'
 			});
 		}
@@ -159,12 +159,14 @@
 <dl
 	aria-label={m.kpi_section_label()}
 	class={cn(
-		'grid gap-x-8 gap-y-7',
+		'grid gap-y-7 sm:gap-x-12',
+		// On a phone the day's figures are one compact row, so the chart below them starts on the
+		// first screen.
 		night
-			? 'grid-cols-2 sm:grid-cols-3 sm:gap-x-12'
+			? 'grid-cols-2 gap-x-8 sm:grid-cols-3'
 			: figures.length >= 3
-				? 'grid-cols-2 sm:grid-cols-3 sm:gap-x-12'
-				: 'grid-cols-2 sm:gap-x-12 lg:w-[36rem]'
+				? 'grid-cols-3 gap-x-4'
+				: 'grid-cols-2 gap-x-8 lg:w-[36rem]'
 	)}
 >
 	{#each figures as figure (figure.label)}
@@ -173,7 +175,7 @@
 			<dd class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
 				<Measure
 					value={figure.value}
-					class="text-4xl font-figure sm:text-5xl"
+					class={cn('font-figure sm:text-5xl', night ? 'text-4xl' : 'text-2xl')}
 					unitClass={cn(
 						'ml-[0.2em] text-[0.45em] font-medium',
 						night ? 'text-moon-2' : 'text-ink-3'
@@ -182,7 +184,7 @@
 				{@render change(figure)}
 			</dd>
 			{#if figure.spark.length > 0}
-				<dd class="mt-1.5 mb-0.5 max-w-[18rem]" aria-hidden="true">
+				<dd class={cn('mt-1.5 mb-0.5 max-w-[18rem]', !night && 'max-sm:hidden')} aria-hidden="true">
 					<Sparkline
 						values={figure.spark}
 						kind={figure.kind}
@@ -191,7 +193,14 @@
 				</dd>
 			{/if}
 			{#if figure.hint}
-				<dd class={cn('text-sm text-pretty', night ? 'text-moon-2' : 'text-ink-3')}>
+				<!-- The compact row keeps a note only where no change says how to read the figure. -->
+				<dd
+					class={cn(
+						'text-sm text-pretty',
+						night ? 'text-moon-2' : 'text-ink-3',
+						!night && figure.change !== null && 'max-sm:hidden'
+					)}
+				>
 					{figure.hint}
 				</dd>
 			{/if}

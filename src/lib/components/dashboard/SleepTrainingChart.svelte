@@ -14,7 +14,7 @@
 		/** Oldest first. */
 		points: ChartPoint[];
 		granularity: Granularity;
-		/** Mean quality over the period, drawn as a reference line. */
+		/** Mean quality over the period, drawn as a reference line; the legend gives its value. */
 		average: number | null;
 	} = $props();
 
@@ -224,12 +224,6 @@
 						class="stroke-moon"
 						stroke-width="1"
 					/>
-					<text
-						x={width - RIGHT}
-						y={nightY(average) + 15}
-						text-anchor="end"
-						class="fill-moon text-xs">{m.chart_average_short({ value: Math.round(average) })}</text
-					>
 				{/if}
 				<path
 					d={trendPath}

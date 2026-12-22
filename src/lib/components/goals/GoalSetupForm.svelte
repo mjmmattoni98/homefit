@@ -79,7 +79,7 @@
 				</label>
 				{#if draft.unit === 'minutes'}
 					<label class="flex h-9 items-center gap-2 text-xs text-ink-2">
-						<input type="checkbox" class="size-4 accent-sun" bind:checked={draft.tracksSpeed} />
+						<input type="checkbox" class="size-4 accent-primary" bind:checked={draft.tracksSpeed} />
 						{m.goals_track_speed()}
 					</label>
 				{/if}

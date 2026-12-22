@@ -6,6 +6,8 @@ midnight navy palette. It was generated with the built-in image generation tool.
 Assets in `src/lib/assets/`:
 
 - `homefit-logo.png`: 256px transparent logo, displayed by `Wordmark.svelte`.
+- `homefit-logo-dark.png`: the same logo for dark mode, with the navy recoloured to moonlight
+  (`#e0e7f2`) and the orange to the dark theme's sun (`#f07332`).
 - `favicon.png`: 32px transparent browser tab icon.
 - `apple-touch-icon.png`: 180px icon on a light background for Apple devices.
 

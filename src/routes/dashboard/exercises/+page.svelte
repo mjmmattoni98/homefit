@@ -291,7 +291,7 @@
 					{@render detailSkeleton()}
 				</div>
 			{:else}
-				<div class="mt-6">
+				<div class="mt-6 empty:hidden">
 					<AiInsightCard
 						kind="exercise"
 						subject={activeExercise}

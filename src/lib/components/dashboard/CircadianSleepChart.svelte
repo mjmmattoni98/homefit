@@ -195,6 +195,12 @@
 					<span class="size-2.5 bg-sleep" aria-hidden="true"></span>
 					{m.circadian_asleep_legend()}
 				</li>
+				{#if points.some((point) => point.weekend)}
+					<li class="flex items-center gap-2">
+						<span class="size-2.5 bg-moon/85" aria-hidden="true"></span>
+						{m.circadian_weekend_legend()}
+					</li>
+				{/if}
 				<li class="flex items-center gap-2">
 					<span class="h-[2px] w-4 bg-moon" aria-hidden="true"></span>
 					{m.circadian_midpoint_legend()}

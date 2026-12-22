@@ -25,6 +25,9 @@ const MIN_NIGHT_SECONDS = 3 * 3600;
 const MAX_NOTES = 10;
 /** Above this many weeks the chart shows months. */
 const MAX_WEEKS = 104;
+/** A night this good and this long counts as good sleep when comparing the next day's training. */
+export const GOOD_SLEEP_QUALITY = 75;
+export const GOOD_SLEEP_HOURS = 6.5;
 /** Days in the rolling average drawn through each kind of chart point. */
 export const TREND_DAYS = { day: 7, week: 28, month: 90 } as const;
 
@@ -232,6 +235,8 @@ export interface ChartPoint {
 	inBed: number | null;
 	workouts: number;
 	volume: number;
+	/** Acute:chronic workload ratio ending on its last day, or null without a baseline. */
+	workloadRatio: number | null;
 }
 
 export type Granularity = keyof typeof TREND_DAYS;
@@ -266,7 +271,8 @@ export function chartPoints(
 			asleep: mean(nights.map((night) => night.timeAsleepSeconds)),
 			inBed: mean(nights.map((night) => night.timeInBedSeconds)),
 			workouts: training.reduce((sum, day) => sum + day.workouts, 0),
-			volume: training.reduce((sum, day) => sum + day.volume, 0)
+			volume: training.reduce((sum, day) => sum + day.volume, 0),
+			workloadRatio: workloadRatio(records, last)
 		});
 		days = [];
 	};
@@ -596,7 +602,9 @@ export function sleepReadiness(
 		if (!training || training.volume <= 0) continue;
 		const prevNight = records.get(dayFromNumber(dayNumber(day) - 1))?.night;
 		if (!prevNight) continue;
-		const rested = prevNight.sleepQuality >= 75 && prevNight.timeAsleepSeconds >= 6.5 * 3600;
+		const rested =
+			prevNight.sleepQuality >= GOOD_SLEEP_QUALITY &&
+			prevNight.timeAsleepSeconds >= GOOD_SLEEP_HOURS * 3600;
 		if (rested) {
 			restedVol.push(training.volume);
 			if (training.meanRpe !== undefined) restedRpe.push(training.meanRpe);

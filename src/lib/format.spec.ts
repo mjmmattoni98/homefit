@@ -1,5 +1,29 @@
-import { describe, expect, it } from 'vitest';
-import { formatSigned, splitUnit } from './format';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatCompact, formatHours, formatSigned, splitUnit } from './format';
+
+const locale = vi.hoisted(() => ({ current: 'en' }));
+vi.mock('#lib/paraglide/runtime.js', () => ({ getLocale: () => locale.current }));
+afterEach(() => (locale.current = 'en'));
+
+describe('formatCompact and formatHours', () => {
+	it('shortens thousands and keeps small numbers whole', () => {
+		expect([0, 0.25, 950, 1200, 9000, 15000].map(formatCompact)).toEqual([
+			'0',
+			'0.25',
+			'950',
+			'1.2k',
+			'9.0k',
+			'15k'
+		]);
+		expect(formatHours(7 * 3600)).toBe('7.0 h');
+	});
+
+	it('uses the decimal comma in Spanish', () => {
+		locale.current = 'es';
+		expect(formatCompact(9000)).toBe('9,0k');
+		expect(formatHours(6.5 * 3600)).toBe('6,5 h');
+	});
+});
 
 describe('formatSigned', () => {
 	it('signs changes and rounds them to the given digits', () => {

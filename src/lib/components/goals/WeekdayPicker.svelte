@@ -42,7 +42,7 @@
 			class={cn(
 				'flex size-10 items-center justify-center rounded-(--radius-control) border text-sm transition-colors duration-(--dur-micro) disabled:opacity-55',
 				on
-					? 'border-sun bg-sun text-white'
+					? 'border-primary bg-primary text-primary-foreground'
 					: 'border-rule-2 text-ink-2 hover:border-field-edge hover:text-foreground'
 			)}
 			aria-pressed={on}

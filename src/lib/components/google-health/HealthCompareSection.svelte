@@ -123,6 +123,34 @@
 		const offset = clientX - target.getBoundingClientRect().left - LEFT;
 		active = Math.min(points.length - 1, Math.max(0, Math.floor(offset / step)));
 	}
+
+	// What a screen reader announces for the inspected day.
+	const valueText = $derived.by(() => {
+		const point = points[active ?? points.length - 1];
+		if (point === undefined || !leftMetric || !rightMetric) return '';
+		const date = formatDate(dayToDate(point.date).getTime(), {
+			weekday: 'short',
+			day: 'numeric',
+			month: 'short'
+		});
+		return `${date}: ${metricLabel(leftMetric.dataType)} ${formatDisplay(leftMetric, point.left)}, ${metricLabel(rightMetric.dataType)} ${formatDisplay(rightMetric, point.right)}`;
+	});
+
+	function onkeydown(event: KeyboardEvent): void {
+		const last = points.length - 1;
+		if (last < 0) return;
+		const current = active ?? last;
+		const targets: Partial<Record<string, number>> = {
+			ArrowLeft: current - 1,
+			ArrowRight: current + 1,
+			Home: 0,
+			End: last
+		};
+		const next = targets[event.key];
+		if (next === undefined) return;
+		event.preventDefault();
+		active = Math.min(last, Math.max(0, next));
+	}
 </script>
 
 {#if numericMetrics.length >= 2 && leftMetric && rightMetric && comparison}
@@ -239,12 +267,29 @@
 						{metricLabel(leftMetric.dataType)}
 					</li>
 					<li class="flex items-center gap-2">
-						<span class="h-0.5 w-4 bg-sleep" aria-hidden="true"></span>
+						<span class="h-0.5 w-4 bg-ink-2" aria-hidden="true"></span>
 						{metricLabel(rightMetric.dataType)}
 					</li>
 				</ul>
 
-				<div class="relative" bind:clientWidth={width}>
+				<!-- A slider over the days, like the other charts, so the keyboard can inspect them. -->
+				<div
+					class="relative focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
+					bind:clientWidth={width}
+					role="slider"
+					aria-label={m.health_compare_chart_label({
+						first: metricLabel(leftMetric.dataType),
+						second: metricLabel(rightMetric.dataType)
+					})}
+					aria-valuemin={0}
+					aria-valuemax={Math.max(0, points.length - 1)}
+					aria-valuenow={active ?? points.length - 1}
+					aria-valuetext={valueText}
+					tabindex="0"
+					{onkeydown}
+					onfocus={() => (active ??= points.length - 1)}
+					onblur={() => (active = null)}
+				>
 					<svg
 						width={width || undefined}
 						height={HEIGHT}
@@ -289,7 +334,7 @@
 								<path
 									d={rightPath}
 									fill="none"
-									class="stroke-sleep"
+									class="stroke-ink-2"
 									stroke-width="2"
 									stroke-linejoin="round"
 									stroke-linecap="round"
@@ -311,7 +356,7 @@
 										cx={x(index)}
 										cy={y(point.rightNorm)}
 										r={active === index ? 4 : 2.5}
-										class="fill-sleep stroke-day"
+										class="fill-ink-2 stroke-day"
 										stroke-width="1"
 									/>
 								{/if}
@@ -354,7 +399,7 @@
 								</div>
 								<div class="flex justify-between gap-2">
 									<dt class="flex items-center gap-1.5 truncate text-ink-2">
-										<span class="size-2 shrink-0 bg-sleep"></span>
+										<span class="size-2 shrink-0 bg-ink-2"></span>
 										<span class="truncate">{metricLabel(rightMetric.dataType)}</span>
 									</dt>
 									<dd class="shrink-0 font-medium">

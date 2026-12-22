@@ -4,33 +4,22 @@
 	import { buttonVariants } from '#lib/components/ui/button/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SiteHeader from '#lib/components/SiteHeader.svelte';
+	import SleepTrainingChart from '#lib/components/dashboard/SleepTrainingChart.svelte';
+	import { sampleAverage, samplePoints } from '#lib/landing-sample.js';
 
 	// The title breaks after its comma ("Your sleep and training, / in one dashboard"), in every
 	// language that has one, so no line ends on a stub.
 	const titleLines = $derived(m.landing_title().split(/(?<=,)\s+/));
 
-	const training = $derived({
-		title: m.landing_feature_training_title(),
-		description: m.landing_feature_training_desc()
-	});
-	const sleep = $derived({
-		title: m.landing_feature_sleep_title(),
-		description: m.landing_feature_sleep_desc()
-	});
-	const correlations = $derived({
-		title: m.landing_feature_correlations_title(),
-		description: m.landing_feature_correlations_desc()
-	});
+	const features = $derived([
+		{ title: m.landing_feature_training_title(), description: m.landing_feature_training_desc() },
+		{ title: m.landing_feature_sleep_title(), description: m.landing_feature_sleep_desc() },
+		{
+			title: m.landing_feature_correlations_title(),
+			description: m.landing_feature_correlations_desc()
+		}
+	]);
 </script>
-
-{#snippet feature(item: { title: string; description: string }, night: boolean)}
-	<div>
-		<h2 class="text-2xl md:text-3xl">{item.title}</h2>
-		<p class={night ? 'mt-3 max-w-[38ch] text-moon-2' : 'mt-3 max-w-[38ch] text-ink-2'}>
-			{item.description}
-		</p>
-	</div>
-{/snippet}
 
 <svelte:head>
 	<title>{m.app_name()}: {m.landing_title()}</title>
@@ -39,64 +28,73 @@
 
 <SiteHeader />
 
-<main>
-	<!-- The page is one day: the claim and what HomeFit reads from your training on the day
-	     ground, then down past the horizon into the night, where the way in, your sleep and how
-	     the two meet are set in moonlight. -->
-	<section aria-labelledby="landing-title">
-		<div
-			class="mx-auto grid w-full max-w-(--container) gap-10 px-4 pt-16 pb-10 md:min-h-[min(30rem,calc(100svh-24rem))] md:px-8 md:pt-20 md:pb-12 lg:grid-cols-[minmax(0,8fr)_minmax(0,4fr)] lg:items-end lg:gap-16"
+<!-- The page is one day: the claim and the way in on the day ground, then the product's own chart
+     across the horizon, and what HomeFit reads set in moonlight below it. -->
+<main class="page-grid">
+	<section
+		class="grid gap-8 pt-10 pb-8 md:pt-14 lg:grid-cols-[minmax(0,8fr)_minmax(0,4fr)] lg:items-end lg:gap-16"
+		aria-labelledby="landing-title"
+	>
+		<!-- Set solid at 1, not tighter: any less and the descenders touch the line below. -->
+		<h1
+			id="landing-title"
+			class="text-[clamp(3rem,7vw,6.25rem)] leading-none font-figure tracking-[-0.01em]"
 		>
-			<h1
-				id="landing-title"
-				class="text-[clamp(3rem,7.4vw,7rem)] leading-[0.92] font-figure tracking-[-0.01em]"
-			>
-				{#each titleLines as line, index (index)}
-					<span class="block">{line}</span>
-				{/each}
-			</h1>
-			{@render feature(training, false)}
-		</div>
-
-		<div class="border-t border-ink bg-night text-moon">
-			<div
-				class="mx-auto grid w-full max-w-(--container) gap-12 px-4 pt-10 pb-20 md:px-8 md:pt-12 md:pb-28 lg:grid-cols-[minmax(0,8fr)_minmax(0,4fr)] lg:gap-16"
-			>
-				<div class="flex flex-col gap-8">
-					<p class="max-w-[44ch] text-lg text-moon-2 md:text-xl">{m.landing_subtitle()}</p>
-					<!-- Signed-in visitors are sent to the dashboard by the page's server load. -->
-					<div class="flex flex-wrap gap-3">
-						<a
-							href={resolve('sign-in')}
-							class={buttonVariants({
-								size: 'lg',
-								class: 'bg-moon text-night hover:bg-moon/90 focus-visible:ring-offset-night'
-							})}
-						>
-							{m.landing_signin()}
-						</a>
-						{#if page.data.signupEnabled}
-							<a
-								href={resolve('sign-up')}
-								class={buttonVariants({
-									size: 'lg',
-									variant: 'outline',
-									class:
-										'border-moon-2/60 bg-transparent text-moon hover:border-moon hover:bg-night-2 focus-visible:ring-offset-night'
-								})}
-							>
-								{m.sign_up()}
-							</a>
-						{/if}
-					</div>
-				</div>
-				<div class="flex flex-col gap-8">
-					{@render feature(sleep, true)}
-					<div class="border-t border-night-rule pt-8">
-						{@render feature(correlations, true)}
-					</div>
-				</div>
+			{#each titleLines as line, index (index)}
+				<span class="block">{line}</span>
+			{/each}
+		</h1>
+		<div class="flex flex-col gap-6">
+			<p class="max-w-[44ch] text-lg text-ink-2">{m.landing_subtitle()}</p>
+			<!-- Signed-in visitors are sent to the dashboard by the page's server load. -->
+			<div class="flex flex-wrap gap-3">
+				<a href={resolve('sign-in')} class={buttonVariants({ size: 'lg' })}>
+					{m.landing_signin()}
+				</a>
+				{#if page.data.signupEnabled}
+					<a href={resolve('sign-up')} class={buttonVariants({ size: 'lg', variant: 'outline' })}>
+						{m.sign_up()}
+					</a>
+				{/if}
 			</div>
 		</div>
 	</section>
+
+	<div class="bleed">
+		<div class="flex flex-wrap items-center gap-x-6 gap-y-1 pb-3 text-sm text-ink-2">
+			<span class="flex items-center gap-2">
+				<span class="size-2.5 bg-sun" aria-hidden="true"></span>
+				{m.chart_volume()}
+			</span>
+			<span class="ml-auto text-ink-3">{m.landing_sample()}</span>
+		</div>
+		<SleepTrainingChart points={samplePoints} granularity="day" average={sampleAverage} />
+	</div>
+
+	<div class="bleed bg-night text-moon">
+		<div class="pt-4 pb-16 md:pb-24">
+			<ul class="flex flex-wrap gap-x-6 gap-y-2 text-sm text-moon-2">
+				<li class="flex items-center gap-2">
+					<span class="size-2.5 bg-sleep" aria-hidden="true"></span>
+					{m.chart_quality_day()}
+				</li>
+				<li class="flex items-center gap-2">
+					<span class="h-[3px] w-4 bg-moon" aria-hidden="true"></span>
+					{m.chart_trend({ days: 7 })}
+				</li>
+				<li class="flex items-center gap-2">
+					<span class="h-px w-4 bg-moon" aria-hidden="true"></span>
+					{m.chart_period_average_value({ value: Math.round(sampleAverage ?? 0) })}
+				</li>
+			</ul>
+			<div class="mt-12 grid gap-10 md:grid-cols-3 md:gap-12">
+				{#each features as feature (feature.title)}
+					<div class="border-t border-night-rule pt-6">
+						<h2 class="text-2xl">{feature.title}</h2>
+						<p class="mt-3 max-w-[38ch] text-moon-2">{feature.description}</p>
+					</div>
+				{/each}
+			</div>
+		</div>
+	</div>
 </main>

@@ -7,13 +7,13 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { deleteChat, getAiStatus, getChat, listChats } from '#lib/remote/ai.remote.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
 	import MenuIcon from '@lucide/svelte/icons/menu';
-	import MessageCircleIcon from '@lucide/svelte/icons/message-circle';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SendIcon from '@lucide/svelte/icons/send';
 	import SquareIcon from '@lucide/svelte/icons/square';
@@ -30,6 +30,9 @@
 	let chat = $state.raw<Chat | null>(null);
 	let prompt = $state('');
 	let deleting = $state<string | null>(null);
+	/** The chat the confirmation dialog asks about; the title stays while the dialog closes. */
+	let confirming = $state<{ id: string; title: string } | null>(null);
+	let confirmOpen = $state(false);
 	let menuOpen = $state(false);
 
 	const examples = [
@@ -77,6 +80,7 @@
 		const clean = text.trim();
 		if (clean.length === 0 || chat === null) return;
 		prompt = '';
+		following = true;
 		await chat.sendMessage({ text: clean });
 	}
 
@@ -91,14 +95,49 @@
 		}
 	}
 
+	function askToRemove(item: { id: string; title: string }) {
+		confirming = { id: item.id, title: item.title };
+		confirmOpen = true;
+	}
+
+	// The tools of src/lib/server/ai/chat.ts, named in the reader's language.
+	const TOOL_LABELS: Partial<Record<string, () => string>> = {
+		sleepSummary: m.ai_chat_tool_sleep,
+		compareSleep: m.ai_chat_tool_compare_sleep,
+		trainingSummary: m.ai_chat_tool_training,
+		listExercises: m.ai_chat_tool_exercises,
+		exerciseProgress: m.ai_chat_tool_progress,
+		healthMetric: m.ai_chat_tool_health,
+		goalHistory: m.ai_chat_tool_goals
+	};
+
 	function toolLabel(type: string): string {
-		return type
-			.replace(/^tool-/, '')
-			.replace(/^dynamic-tool$/, 'data')
-			.replaceAll(/([a-z])([A-Z])/g, '$1 $2')
-			.toLocaleLowerCase();
+		return (TOOL_LABELS[type.replace(/^tool-/, '')] ?? m.ai_chat_tool_other)();
+	}
+
+	// The page itself scrolls. New text keeps its end in view, unless the reader has scrolled up.
+	const FOLLOW_WITHIN = 120;
+	let following = true;
+	let lastScrollY = 0;
+
+	function onscroll() {
+		const { scrollHeight } = document.documentElement;
+		// Growth alone also moves the end away, so only an upward scroll stops following.
+		if (scrollHeight - window.innerHeight - window.scrollY < FOLLOW_WITHIN) following = true;
+		else if (window.scrollY < lastScrollY) following = false;
+		lastScrollY = window.scrollY;
+	}
+
+	function followGrowth(messages: HTMLElement) {
+		const observer = new ResizeObserver(() => {
+			if (following) window.scrollTo({ top: document.documentElement.scrollHeight });
+		});
+		observer.observe(messages);
+		return () => observer.disconnect();
 	}
 </script>
+
+<svelte:window {onscroll} />
 
 {#snippet chatList()}
 	<div class="flex min-h-0 flex-col gap-3">
@@ -134,7 +173,7 @@
 						size="icon-sm"
 						disabled={deleting !== null}
 						aria-label={m.ai_chat_delete()}
-						onclick={() => remove(item.id)}
+						onclick={() => askToRemove(item)}
 					>
 						<TrashIcon />
 					</Button>
@@ -154,10 +193,10 @@
 	</aside>
 
 	<section class="min-w-0 flex-1" aria-labelledby="ai-chat-title">
-		<div class="flex items-end justify-between gap-3 border-b border-rule pb-4">
+		<div class="flex items-end justify-between gap-3 border-b border-rule pb-3">
 			<div>
-				<h1 id="ai-chat-title" class="text-3xl">{m.ai_chat_title()}</h1>
-				<p class="mt-1 text-sm text-ink-3">{m.ai_chat_description()}</p>
+				<h1 id="ai-chat-title" class="text-4xl">{m.ai_chat_title()}</h1>
+				<p class="mt-1.5 text-sm text-ink-3">{m.ai_chat_description()}</p>
 			</div>
 			<div class="flex gap-2 lg:hidden">
 				<Sheet.Root bind:open={menuOpen}>
@@ -193,7 +232,6 @@
 				<div class="flex-1 py-7" aria-live="polite">
 					{#if chat.messages.length === 0}
 						<div class="mx-auto flex max-w-xl flex-col items-center gap-5 py-12 text-center">
-							<MessageCircleIcon class="size-8 text-ink-3" />
 							<p class="text-sm text-ink-3">{m.ai_chat_empty()}</p>
 							<div class="grid w-full gap-2 sm:grid-cols-2">
 								{#each examples as example, index (index)}
@@ -208,11 +246,11 @@
 							</div>
 						</div>
 					{:else}
-						<div class="flex flex-col gap-5">
+						<div class="flex flex-col gap-5" {@attach followGrowth}>
 							{#each chat.messages as message (message.id)}
 								<div
 									class={message.role === 'user'
-										? 'ml-auto max-w-[85%] rounded-lg bg-day-2 px-4 py-3'
+										? 'ml-auto max-w-[85%] bg-day-2 px-4 py-3'
 										: 'max-w-[85%] border-b border-rule pb-5'}
 								>
 									{#each message.parts as part, index (index)}
@@ -243,7 +281,7 @@
 				{/if}
 
 				<form
-					class="sticky bottom-4 flex items-end gap-2 border border-rule bg-card p-3 shadow-lg"
+					class="sticky bottom-4 flex items-end gap-2 border border-rule-2 bg-day p-3"
 					onsubmit={(event) => {
 						event.preventDefault();
 						void send();
@@ -273,3 +311,26 @@
 		{/if}
 	</section>
 </div>
+
+<AlertDialog.Root bind:open={confirmOpen}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>
+				{m.ai_chat_delete_title({ title: confirming?.title ?? '' })}
+			</AlertDialog.Title>
+			<AlertDialog.Description>{m.ai_chat_delete_description()}</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>{m.goals_cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Action
+				variant="destructive"
+				onclick={() => {
+					confirmOpen = false;
+					if (confirming) void remove(confirming.id);
+				}}
+			>
+				{m.ai_chat_delete()}
+			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

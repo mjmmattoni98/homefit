@@ -40,17 +40,18 @@
 </script>
 
 <div class="flex flex-col gap-3">
-	<div class="grid w-max grid-flow-col grid-rows-7 gap-1">
+	<!-- Cells stay 24px, large enough to tap, and only shrink on the narrowest phones. -->
+	<div class="grid auto-cols-[minmax(0,1.5rem)] grid-flow-col grid-rows-7 gap-0.5 sm:gap-1">
 		{#each { length: padding }, index (index)}
-			<span class="size-4 sm:size-5" aria-hidden="true"></span>
+			<span class="aspect-square w-full" aria-hidden="true"></span>
 		{/each}
 		{#each days as day (day.day)}
 			<a
 				href={href(day.day)}
 				class={cn(
-					'size-4 rounded-[2px] outline-offset-2 sm:size-5',
+					'aspect-square w-full rounded-[2px]',
 					cellClass(day),
-					day.day === selected && 'outline-2 outline-foreground'
+					day.day === selected && 'z-10 outline-2 outline-offset-1 outline-foreground'
 				)}
 				aria-current={day.day === selected ? 'date' : undefined}
 				aria-label={`${formatDate(dayToDate(day.day).getTime(), { weekday: 'short', day: 'numeric', month: 'short' })}: ${historyDayLabel(day)}`}

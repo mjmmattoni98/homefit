@@ -62,7 +62,7 @@
 					class={cn(
 						'h-9 flex-1 rounded-(--radius-control) border text-sm transition-colors duration-(--dur-micro)',
 						unit === option
-							? 'border-sun bg-sun text-white'
+							? 'border-primary bg-primary text-primary-foreground'
 							: 'border-rule-2 text-ink-2 hover:border-field-edge hover:text-foreground'
 					)}
 					aria-pressed={unit === option}
@@ -78,7 +78,7 @@
 	</div>
 	{#if unit === 'minutes'}
 		<label class="flex items-start gap-2 text-sm text-ink-2">
-			<input type="checkbox" class="mt-0.5 size-4 accent-sun" bind:checked={tracksSpeed} />
+			<input type="checkbox" class="mt-0.5 size-4 accent-primary" bind:checked={tracksSpeed} />
 			<span class="flex flex-col gap-0.5">
 				{m.goals_track_speed()}
 				<span class="text-xs text-ink-3">{m.goals_track_speed_hint()}</span>

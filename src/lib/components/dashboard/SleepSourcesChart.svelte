@@ -14,11 +14,18 @@
 
 	let {
 		comparison,
-		embedded = false
+		embedded = false,
+		days,
+		dayOptions = [],
+		ondayschange
 	}: {
 		comparison: SleepSourcesSummary;
 		/** True when rendered inside an existing night band (`bleed bg-night`). */
 		embedded?: boolean;
+		/** The period compared, and the ones to offer; without `ondayschange` there is no choice. */
+		days?: number;
+		dayOptions?: readonly number[];
+		ondayschange?: (days: number) => void;
 	} = $props();
 
 	const METRICS: { key: SleepSourceMetric; label: () => string }[] = [
@@ -250,27 +257,56 @@
 			<h2 id="sleep-sources-title" class="text-2xl">{m.sleep_sources_title()}</h2>
 			<p class="mt-2 max-w-[62ch] text-sm text-moon-2">{m.sleep_sources_desc()}</p>
 		</div>
-		<ToggleGroup.Root
-			type="single"
-			bind:value={
-				() => metric,
-				(next) => {
-					if (next) metric = next as SleepSourceMetric;
-				}
-			}
-			variant="outline"
-			aria-label={m.sleep_sources_title()}
-			class="w-full border-night-rule data-[variant=outline]:shadow-none sm:w-auto"
-		>
-			{#each METRICS as option (option.key)}
-				<ToggleGroup.Item
-					value={option.key}
-					class="h-9 flex-1 border-night-rule px-2.5 text-sm text-moon-2 hover:bg-night-2 hover:text-moon data-[state=on]:bg-night-2 data-[state=on]:text-moon sm:flex-none"
+		<div class="flex flex-col gap-2 sm:items-end">
+			{#if ondayschange}
+				<ToggleGroup.Root
+					type="single"
+					bind:value={
+						() => String(days),
+						(next) => {
+							const chosen = dayOptions.find((option) => String(option) === next);
+							if (chosen !== undefined) ondayschange(chosen);
+						}
+					}
+					variant="outline"
+					aria-label={m.sleep_sources_period()}
+					class="w-full border-night-rule data-[variant=outline]:shadow-none sm:w-auto"
 				>
-					{option.label()}
-				</ToggleGroup.Item>
-			{/each}
-		</ToggleGroup.Root>
+					{#each dayOptions as option (option)}
+						<ToggleGroup.Item
+							value={String(option)}
+							aria-label={option === 365
+								? m.period_last_year()
+								: m.period_last_days({ days: option })}
+							class="h-9 flex-1 border-night-rule px-2.5 text-sm text-moon-2 hover:bg-night-2 hover:text-moon data-[state=on]:bg-night-2 data-[state=on]:text-moon sm:flex-none"
+						>
+							{option === 365 ? m.period_short_year() : m.period_short_days({ days: option })}
+						</ToggleGroup.Item>
+					{/each}
+				</ToggleGroup.Root>
+			{/if}
+			<ToggleGroup.Root
+				type="single"
+				bind:value={
+					() => metric,
+					(next) => {
+						if (next) metric = next as SleepSourceMetric;
+					}
+				}
+				variant="outline"
+				aria-label={m.sleep_sources_title()}
+				class="w-full border-night-rule data-[variant=outline]:shadow-none sm:w-auto"
+			>
+				{#each METRICS as option (option.key)}
+					<ToggleGroup.Item
+						value={option.key}
+						class="h-9 flex-1 border-night-rule px-1 text-xs text-moon-2 hover:bg-night-2 hover:text-moon data-[state=on]:bg-night-2 data-[state=on]:text-moon sm:flex-none sm:px-2.5 sm:text-sm"
+					>
+						{option.label()}
+					</ToggleGroup.Item>
+				{/each}
+			</ToggleGroup.Root>
+		</div>
 	</div>
 	<div class="mt-5 flex flex-wrap gap-x-8 gap-y-2 text-sm text-moon-2">
 		{#each [{ name: m.sleep_sources_legend_sc(), source: availability.sleepCycle }, { name: m.sleep_sources_legend_gh(), source: availability.googleHealth }] as item (item.name)}
@@ -629,7 +665,9 @@
 				<span class="bg-moon" style:width="{(s.deepMin / stageTotal) * 100}%"></span>
 				<span class="bg-sleep" style:width="{(s.remMin / stageTotal) * 100}%"></span>
 				<span class="bg-sleep-dim" style:width="{(s.lightMin / stageTotal) * 100}%"></span>
-				<span class="bg-moon-2/40" style:width="{(s.awakeMin / stageTotal) * 100}%"></span>
+				<!-- Awake is an outline: it is the part of the night without sleep. -->
+				<span class="border border-moon-2 bg-night" style:width="{(s.awakeMin / stageTotal) * 100}%"
+				></span>
 			</div>
 			<dl class="mt-2.5 flex flex-wrap gap-x-6 gap-y-1.5 text-sm">
 				<div class="flex items-center gap-1.5">
@@ -648,7 +686,7 @@
 					<dd class="font-medium">{Math.round(s.lightMin)} min</dd>
 				</div>
 				<div class="flex items-center gap-1.5">
-					<span class="size-2 bg-moon-2/40" aria-hidden="true"></span>
+					<span class="size-2 border border-moon-2" aria-hidden="true"></span>
 					<dt class="text-moon-2">{m.sleep_sources_stage_awake()}:</dt>
 					<dd class="font-medium">{Math.round(s.awakeMin)} min</dd>
 				</div>

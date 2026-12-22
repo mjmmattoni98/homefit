@@ -109,10 +109,14 @@ describe('overview period selector', () => {
 			.toBeInTheDocument();
 		await expect.element(page.getByText('Sleep quality', { exact: true })).not.toBeInTheDocument();
 		await page.getByRole('button', { name: 'All records', exact: true }).click();
-		await expect
-			.element(page.getByText('Sleep Cycle nights in this period: 1.', { exact: false }))
-			.toBeInTheDocument();
 		await expect.element(page.getByText('Sleep quality', { exact: true })).toBeInTheDocument();
+		// With Sleep Cycle nights to show, the tracker comparison is a link to Health instead.
+		await expect
+			.element(page.getByRole('link', { name: 'Compare with Google Health' }))
+			.toHaveAttribute('href', '/dashboard/health');
+		await expect
+			.element(page.getByText('nights in this period', { exact: false }))
+			.not.toBeInTheDocument();
 		await expect
 			.element(page.getByText('No Sleep Cycle or Hevy records in these dates'))
 			.not.toBeInTheDocument();

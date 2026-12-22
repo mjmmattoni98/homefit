@@ -31,7 +31,7 @@ export function formatMonthAxis(ms: number): string {
 
 /** Formats seconds as "7.5 h". */
 export function formatHours(seconds: number): string {
-	return `${(seconds / 3600).toFixed(1)} h`;
+	return `${formatNumber(seconds / 3600, 1, 1)} h`;
 }
 
 export function formatNumber(
@@ -56,11 +56,12 @@ export function formatSigned(n: number, maximumFractionDigits = 0): string {
 	return `${rounded > 0 ? '+' : '−'}${formatNumber(Math.abs(rounded), maximumFractionDigits)}`;
 }
 
-/** Formats large numbers compactly for axis labels: 1200 -> "1.2k", 15000 -> "15k". */
+/** Formats large numbers compactly for axis labels: 1200 -> "1.2k" ("1,2k" in Spanish), 15000 -> "15k". */
 export function formatCompact(n: number): string {
 	const abs = Math.abs(n);
-	if (abs >= 1000) return `${(n / 1000).toFixed(abs >= 10000 ? 0 : 1)}k`;
-	return `${n}`;
+	if (abs < 1000) return formatNumber(n, 2);
+	const digits = abs >= 10000 ? 0 : 1;
+	return `${formatNumber(n / 1000, digits, digits)}k`;
 }
 
 /** Local calendar-day key used to match sleeps with workouts. */

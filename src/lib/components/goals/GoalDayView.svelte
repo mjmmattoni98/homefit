@@ -148,7 +148,7 @@
 		</Empty.Content>
 	</Empty.Root>
 	{#if isToday}
-		<div class="mt-8">
+		<div class="mt-8 empty:hidden">
 			<AiInsightCard
 				kind="goals"
 				subject=""
@@ -193,7 +193,7 @@
 				<span
 					class={cn(
 						'rounded-(--radius-control) px-2 py-0.5 text-ink-2',
-						goalDay.status === 'done' ? 'bg-sun text-white' : 'bg-day-2'
+						goalDay.status === 'done' ? 'bg-primary text-primary-foreground' : 'bg-day-2'
 					)}
 				>
 					{statusLabel(goalDay.status)}
@@ -207,18 +207,6 @@
 		</div>
 		<Button variant="outline" onclick={() => (manageOpen = true)}>{m.goals_manage()}</Button>
 	</div>
-
-	{#if isToday}
-		<div class="mt-8">
-			<AiInsightCard
-				kind="goals"
-				subject=""
-				title={m.ai_goals_title()}
-				description={m.ai_goals_description()}
-				action={m.ai_goals_action()}
-			/>
-		</div>
-	{/if}
 
 	{#if goalDay.status === 'rest'}
 		<p class="mt-6 text-sm text-ink-3">{m.goals_rest_notice()}</p>
@@ -236,6 +224,19 @@
 			<p class="text-sm text-ink-3">{m.goals_day_none()}</p>
 		{/each}
 	</section>
+
+	<!-- Logging comes first; suggestions follow the goals. -->
+	{#if isToday}
+		<div class="mt-14 empty:hidden">
+			<AiInsightCard
+				kind="goals"
+				subject=""
+				title={m.ai_goals_title()}
+				description={m.ai_goals_description()}
+				action={m.ai_goals_action()}
+			/>
+		</div>
+	{/if}
 
 	<section
 		class="mt-16 grid gap-10 border-t border-rule pt-8 lg:grid-cols-[auto_minmax(0,1fr)]"

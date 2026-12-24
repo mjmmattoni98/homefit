@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WORKWEEK_MASK } from '#lib/daily-goals.js';
 import { dailyGoalSchedule, dailyGoalTarget } from './db/schema';
 import {
-	addEntry,
+	addEntry as addEntryNow,
 	archiveGoal,
 	createGoal,
 	listGoals,
@@ -17,6 +17,16 @@ import {
 import { createTestDatabase, createUser, type TestDatabase } from './testing/database';
 
 let database: TestDatabase;
+
+/**
+ * PGlite's clock only has millisecond resolution, unlike PostgreSQL's, so entries added back
+ * to back can share a creation time. Waiting keeps "latest entry" well defined.
+ */
+async function addEntry(...args: Parameters<typeof addEntryNow>) {
+	const start = Date.now();
+	while (Date.now() - start < 2) await new Promise((done) => setTimeout(done, 1));
+	return addEntryNow(...args);
+}
 
 beforeAll(async () => {
 	database = await createTestDatabase();

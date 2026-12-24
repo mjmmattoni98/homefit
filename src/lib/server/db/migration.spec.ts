@@ -90,4 +90,5 @@ it('upgrades a populated database without discarding historical duplicate workou
 		await client.close();
 		await rm(folder, { recursive: true, force: true });
 	}
-});
+	// A new database plus every migration can take over 4 seconds on a busy CI runner.
+}, 30_000);

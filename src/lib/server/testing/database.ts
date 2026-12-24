@@ -1,8 +1,8 @@
-import { resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import type { Logger } from 'drizzle-orm/logger';
 import { drizzle } from 'drizzle-orm/pglite';
-import { migrate } from 'drizzle-orm/pglite/migrator';
+import { inject } from 'vitest';
 import * as schema from '../db/schema';
 import type { Database } from '../db/types';
 
@@ -11,11 +11,11 @@ export interface TestDatabase {
 	close(): Promise<void>;
 }
 
-/** An in-process PostgreSQL (PGlite) with every migration applied. */
+/** An in-process PostgreSQL (PGlite) with every migration applied, from `database-snapshot.ts`. */
 export async function createTestDatabase(logger?: Logger): Promise<TestDatabase> {
-	const client = new PGlite();
+	const snapshot = await readFile(inject('databaseSnapshot'));
+	const client = new PGlite({ loadDataDir: new Blob([snapshot]) });
 	const db = drizzle(client, { schema, logger });
-	await migrate(db, { migrationsFolder: resolve(process.cwd(), 'drizzle') });
 	return { db: db as unknown as Database, close: () => client.close() };
 }
 

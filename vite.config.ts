@@ -96,6 +96,7 @@ export default defineConfig({
 				test: {
 					name: 'server',
 					environment: 'node',
+					globalSetup: './src/lib/server/testing/database-snapshot.ts',
 					include: ['src/**/*.{test,spec}.{js,ts}'],
 					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
 				}

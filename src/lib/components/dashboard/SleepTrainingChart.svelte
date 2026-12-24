@@ -31,6 +31,7 @@
 
 	let width = $state(0);
 	let active = $state<number | null>(null);
+	let chosenByKeyboard = false;
 
 	const innerWidth = $derived(Math.max(0, width - LEFT - RIGHT));
 	const step = $derived(points.length === 0 ? 0 : innerWidth / points.length);
@@ -100,6 +101,13 @@
 		if (points.length === 0) return;
 		const offset = clientX - target.getBoundingClientRect().left - LEFT;
 		active = Math.min(points.length - 1, Math.max(0, Math.floor(offset / step)));
+		chosenByKeyboard = false;
+	}
+
+	// Browsers also send pointerleave when the page moves under a mouse that is not moving.
+	// That must not clear the day a keyboard user is reading.
+	function onpointerleave(): void {
+		if (!chosenByKeyboard) active = null;
 	}
 
 	function onkeydown(event: KeyboardEvent): void {
@@ -115,6 +123,7 @@
 		if (next === undefined) return;
 		event.preventDefault();
 		active = Math.min(last, Math.max(0, next));
+		chosenByKeyboard = true;
 	}
 </script>
 
@@ -148,7 +157,7 @@
 			aria-hidden="true"
 			onpointermove={(event) => pick(event.clientX, event.currentTarget)}
 			onpointerdown={(event) => pick(event.clientX, event.currentTarget)}
-			onpointerleave={() => (active = null)}
+			{onpointerleave}
 		>
 			{#if width > 0}
 				<!-- Day scale: one line at the largest volume. -->

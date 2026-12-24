@@ -45,4 +45,23 @@ describe('HealthCompareSection', () => {
 			.element(chart)
 			.toHaveAttribute('aria-valuetext', expect.stringMatching(/Dec 2.*5,000.*2,200/));
 	});
+
+	it('keeps the day chosen with the keyboard when the mouse leaves the chart', async () => {
+		render(HealthCompareSection, {
+			metrics: [
+				metric('steps', 'steps', [4000, 5000, 6000, 7000]),
+				metric('total-calories', 'kcal', [2100, 2200, 2300, 2400])
+			]
+		});
+		const chart = page.getByRole('slider');
+		(chart.element() as HTMLElement).focus();
+		await userEvent.keyboard('{Home}{ArrowRight}');
+		await expect.element(chart).toHaveAttribute('aria-valuenow', '1');
+
+		// Sent directly: when a real one arrives depends on layout and mouse timing.
+		chart.element().querySelector('svg')!.dispatchEvent(new PointerEvent('pointerleave'));
+		await expect.element(chart).toHaveAttribute('aria-valuenow', '1');
+		await userEvent.keyboard('{ArrowRight}');
+		await expect.element(chart).toHaveAttribute('aria-valuenow', '2');
+	});
 });

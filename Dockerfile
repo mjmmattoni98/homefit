@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# adapter-bun requires Bun 1.4 or newer, both to build and to compile the executable.
-FROM --platform=$BUILDPLATFORM oven/bun:1-alpine AS base
+# Keep this tag equal to .bun-version: the compiled executable embeds this Bun.
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0-alpine AS base
 WORKDIR /app
 
 FROM base AS deps

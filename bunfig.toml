@@ -2,3 +2,33 @@
 # Package scripts run on Bun even when a tool's shebang names Node.
 # adapter-bun calls Bun's APIs during `vite build`, so the build cannot run on Node.
 bun = true
+
+[fmt]
+useTabs = true
+singleQuote = true
+trailingComma = "none"
+printWidth = 100
+# .gitignore already covers build output and generated Paraglide files.
+ignorePatterns = [
+	"/static/",
+	# Agent tooling and generated files
+	".agents/",
+	".claude/",
+	".cursor/",
+	".gemini/",
+	".opencode/",
+	".superpowers/",
+	"skills-lock.json",
+	"drizzle/",
+	".vscode/",
+	"project.inlang/",
+	"docs/superpowers/",
+	# Hallmark design-run records and screenshots
+	".hallmark/"
+]
+
+[fmt.sortTailwindcss]
+# The sorter loads this stylesheet, so every @import in it has to resolve in `bun fmt`.
+stylesheet = "./src/routes/layout.css"
+# Sort class attributes only, not the class strings inside tv() and cn().
+functions = []

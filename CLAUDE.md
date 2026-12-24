@@ -31,6 +31,10 @@ HomeFit is a self-hosted SvelteKit 3 app backed by PostgreSQL. Production runs o
 - Client code talks to the server through remote functions in `src/lib/remote/*.remote.ts`. Server modules take a Drizzle `Database` argument so they can be tested against PGlite (`src/lib/server/testing/database.ts`).
 - Environment variables are declared and validated in `src/env.ts` and read through `$app/env/private`.
 - Background work (Google Health sync, webhooks, maintenance) runs on pg-boss (`src/lib/server/jobs.ts`). Google Health is optional and fully disabled when its variables are unset.
+- Formatting is `bun fmt`, configured in the `[fmt]` section of `bunfig.toml`. Run `bun run format`. Prettier is retired: do not add it, its plugins or its config files.
+- Linting is ESLint (`eslint.config.js`). `bun lint` hands every `.svelte` file back to ESLint, so on the whole repo it is no faster. For a quick check of only the TypeScript and JavaScript, use `bun lint --no-script --threads=4 . '!**/*.svelte'`.
+- Unit tests run on Vitest, not `bun test`: they need SvelteKit's virtual modules, browser mode and `expect.requireAssertions`. Type checking stays on `svelte-check`.
+- `.bun-version` pins Bun for CI and must match the `oven/bun` tag in `Dockerfile`. `src/toolchain.spec.ts` enforces these toolchain rules.
 - Before finishing, run `bun run check`, `bun run lint` and `bun run test:unit --run`.
 
 ## Local test stack

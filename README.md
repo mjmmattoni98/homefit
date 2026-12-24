@@ -114,7 +114,7 @@ The available features are weekly summaries (automatic every Monday after 07:00 
 
 ## Local development
 
-Requirements: [Bun](https://bun.com/) 1.4 or newer, plus Docker for the database.
+Requirements: [Bun](https://bun.com/) 1.5 or newer (`.bun-version` pins the release CI and the image use), plus Docker for the database.
 
 ```sh
 bun install
@@ -130,7 +130,7 @@ The app builds its PostgreSQL connection string from `POSTGRES_USER`, `POSTGRES_
 | `bun run dev`                     | Development server with hot reload                              |
 | `bun run build && bun start`      | Build the standalone executable (`build/server`), then run it   |
 | `bun run check`                   | Type-check Svelte and TypeScript                                |
-| `bun run lint` / `bun run format` | Prettier and ESLint                                             |
+| `bun run lint` / `bun run format` | Check formatting (`bun fmt`) and run ESLint / format every file |
 | `bun run test:unit`               | Unit, PGlite integration and browser component tests            |
 | `bun run db:generate`             | Create a migration after changing `src/lib/server/db/schema.ts` |
 | `bun run db:studio`               | Browse the database with Drizzle Studio                         |

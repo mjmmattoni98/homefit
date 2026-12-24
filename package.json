@@ -6,7 +6,7 @@
 	"license": "MIT",
 	"type": "module",
 	"engines": {
-		"bun": ">=1.4.0"
+		"bun": ">=1.5.0"
 	},
 	"scripts": {
 		"dev": "bun --bun vite dev",
@@ -20,14 +20,14 @@
 		"test:unit": "vitest",
 		"test": "bun run test:unit --run && bun run test:e2e",
 		"test:e2e": "sh scripts/test-e2e.sh",
-		"lint": "prettier --check . && eslint .",
-		"format": "prettier --write .",
+		"lint": "bun fmt --no-script --check && eslint .",
+		"format": "bun fmt --no-script",
 		"db:start": "docker compose -f compose.yaml -f compose.dev.yaml up -d db",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
 		"db:push": "drizzle-kit push",
 		"db:studio": "drizzle-kit studio",
-		"auth:schema": "auth generate --config scripts/better-auth.config.ts --output src/lib/server/db/auth.schema.ts --yes && prettier --write src/lib/server/db/auth.schema.ts"
+		"auth:schema": "auth generate --config scripts/better-auth.config.ts --output src/lib/server/db/auth.schema.ts --yes && bun fmt --no-script src/lib/server/db/auth.schema.ts"
 	},
 	"dependencies": {
 		"@ai-sdk/svelte": "^5.0.206",
@@ -60,15 +60,11 @@
 		"d3-shape": "^3.2.0",
 		"drizzle-kit": "^0.31.11",
 		"eslint": "^10.13.0",
-		"eslint-config-prettier": "^10.1.8",
 		"eslint-plugin-svelte": "^3.23.1",
 		"globals": "^17.13.0",
 		"layerchart": "^2.8.1",
 		"mode-watcher": "^1.1.0",
 		"playwright": "^1.64.1",
-		"prettier": "^3.9.10",
-		"prettier-plugin-svelte": "^4.1.1",
-		"prettier-plugin-tailwindcss": "^0.8.1",
 		"shadcn-svelte": "^1.7.0",
 		"svelte": "^5.57.2",
 		"svelte-check": "^4.7.7",

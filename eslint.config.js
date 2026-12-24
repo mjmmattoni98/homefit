@@ -44,6 +44,11 @@ export default defineConfig(
 				extraFileExtensions: ['.svelte'],
 				parser: ts.parser
 			}
+		},
+		rules: {
+			// The app uses runes and has no Svelte stores. This rule type-checks every template
+			// expression to look for them, which took most of the time spent in rules.
+			'svelte/require-store-reactive-access': 'off'
 		}
 	},
 	{

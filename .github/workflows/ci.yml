@@ -18,7 +18,9 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
-      - run: bunx --bun playwright install --with-deps chromium
+      # The runner image already has Chromium's system libraries. --with-deps would fetch them
+      # with apt, and headless tests only need the headless shell.
+      - run: bunx --bun playwright install --only-shell chromium
       - run: bun audit --production --audit-level=high
       - run: bun run check
       - run: bun run lint
@@ -33,7 +35,9 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
-      - run: bunx --bun playwright install --with-deps chromium
+      # The runner image already has Chromium's system libraries. --with-deps would fetch them
+      # with apt, and headless tests only need the headless shell.
+      - run: bunx --bun playwright install --only-shell chromium
       - run: bun run test:e2e
       - if: always()
         run: docker compose -f compose.test.yaml down -v
@@ -63,12 +67,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # Pull requests only verify that the image builds; pushes publish it to GHCR.
+      # No layer cache: exporting it took about 90 seconds and saved only a few.
       - uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

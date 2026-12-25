@@ -164,12 +164,12 @@
 			<div class="mt-10 border-t border-rule pt-7">
 				<h3 class="text-base font-medium text-ink">{m.readiness_vitals_title()}</h3>
 				<dl class="mt-4 grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-3 sm:gap-x-12">
-					{#if vitals.latestHrvMs !== null}
+					{#if vitals.weekHrvMs !== null}
 						<div class="flex min-w-0 flex-col gap-1">
 							<dt class="text-sm text-ink-3">{m.readiness_hrv()}</dt>
 							<dd>
 								<Measure
-									value={`${Math.round(vitals.latestHrvMs)} ms`}
+									value={`${Math.round(vitals.weekHrvMs)} ms`}
 									class="text-3xl font-figure sm:text-4xl"
 									unitClass="ml-[0.2em] text-[0.45em] font-medium text-ink-3"
 								/>
@@ -189,12 +189,12 @@
 						</div>
 					{/if}
 
-					{#if vitals.latestRhrBpm !== null}
+					{#if vitals.weekRhrBpm !== null}
 						<div class="flex min-w-0 flex-col gap-1">
 							<dt class="text-sm text-ink-3">{m.readiness_rhr()}</dt>
 							<dd>
 								<Measure
-									value={`${Math.round(vitals.latestRhrBpm)} bpm`}
+									value={`${Math.round(vitals.weekRhrBpm)} bpm`}
 									class="text-3xl font-figure sm:text-4xl"
 									unitClass="ml-[0.2em] text-[0.45em] font-medium text-ink-3"
 								/>

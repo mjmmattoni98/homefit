@@ -16,12 +16,12 @@
 		dateRange,
 		formatDuration,
 		formatMetricValue,
+		formatRecordedDate,
 		formatSummaryValue,
 		isHealthDataType,
 		payloadPath,
 		payloadValue
 	} from '#lib/google-health/view.js';
-	import { formatDateLong } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
@@ -113,8 +113,11 @@
 	const lastRecorded = $derived(
 		metric === undefined
 			? null
-			: (metric.latestSummary.latestTimestamp ??
-					new Date(`${metric.latestSummary.localDate}T00:00:00.000Z`).getTime())
+			: formatRecordedDate(
+					metric,
+					metric.latestSummary.latestTimestamp,
+					metric.latestSummary.localDate
+				)
 	);
 
 	// Sleep is measured on the nights, so its trend is drawn on a night panel.
@@ -214,7 +217,7 @@
 				</dd>
 				{#if lastRecorded !== null}
 					<dd class="text-sm text-ink-3">
-						{m.health_last_recorded({ date: formatDateLong(lastRecorded) })}
+						{m.health_last_recorded({ date: lastRecorded })}
 					</dd>
 				{/if}
 			</dl>
@@ -250,7 +253,13 @@
 			</div>
 			<ToggleGroup.Root
 				type="single"
-				value={rangeValue}
+				bind:value={
+					() => rangeValue,
+					(value) => {
+						// Pressing the active range would clear it; one always stays selected.
+						if (value !== '') rangeValue = value;
+					}
+				}
 				variant="outline"
 				class={cn('w-full sm:w-auto', night && 'shadow-[inset_0_-1px_0_var(--color-night-rule)]')}
 			>
@@ -262,7 +271,6 @@
 							'h-10 flex-1 px-3 text-[0.9375rem] sm:flex-none',
 							night && 'text-moon-2 hover:text-moon data-[state=on]:text-moon'
 						)}
-						onclick={() => (rangeValue = String(days))}
 					>
 						{rangeLabel(days)}
 					</ToggleGroup.Item>
@@ -301,7 +309,7 @@
 						{#each records as record, index (index)}
 							<tr class="border-t border-rule align-baseline">
 								<td class={cn(PINNED, 'py-3 text-sm whitespace-nowrap text-ink-2')}>
-									{formatDateLong(record.recordTimestamp)}
+									{formatRecordedDate(metric, record.recordTimestamp, record.localDate)}
 								</td>
 								<td class="py-3 pr-8 text-right whitespace-nowrap"
 									><Measure

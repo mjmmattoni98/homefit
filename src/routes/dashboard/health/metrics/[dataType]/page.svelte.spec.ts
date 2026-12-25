@@ -1,4 +1,4 @@
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { SvelteMap } from 'svelte/reactivity';
@@ -7,6 +7,7 @@ import MetricPage from './+page.svelte';
 // Stored record values, newest first; each record's timestamp equals its value. Reactive, so a
 // change reaches the page like a refreshed query. The mocks below read it lazily.
 const stored = new SvelteMap<'values', number[]>();
+const mocks = vi.hoisted(() => ({ trend: vi.fn() }));
 
 const metric = {
 	sourceLabel: 'Google Health',
@@ -66,7 +67,10 @@ function recordsQuery({ limit, after }: { limit: number; after: { timestamp: num
 
 vi.mock('#lib/remote/health.remote.js', () => ({
 	getMetrics: () => ({ current: [metric], ready: true, error: undefined }),
-	getMetricTrend: () => ({ current: { kind: 'not_found' }, ready: true, error: undefined }),
+	getMetricTrend: (input: unknown) => {
+		mocks.trend(input);
+		return { current: { kind: 'not_found' }, ready: true, error: undefined };
+	},
 	getMetricRecords: recordsQuery,
 	getConnectionStatus: () => ({ current: null, ready: true, error: undefined, refresh: vi.fn() })
 }));
@@ -110,5 +114,30 @@ describe('metric records', () => {
 		);
 
 		await expect.poll(shownValues).toEqual(values(120, 105).filter((value) => value !== 118));
+	});
+});
+
+describe('metric range', () => {
+	const range = (name: string) => page.getByRole('radio', { name });
+
+	beforeEach(() => {
+		stored.set('values', values(120, 118));
+		mocks.trend.mockClear();
+		render(MetricPage);
+	});
+
+	it('loads the range chosen with the keyboard', async () => {
+		range('90 days').element().focus();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(range('90 days')).toBeChecked();
+		await expect
+			.poll(() => mocks.trend.mock.lastCall?.[0])
+			.toMatchObject({ fromDate: '2026-05-23', toDate: '2026-08-20' });
+	});
+
+	it('keeps the active range selected when it is pressed again', async () => {
+		await expect.element(range('30 days')).toBeChecked();
+		await range('30 days').click();
+		await expect.element(range('30 days')).toBeChecked();
 	});
 });

@@ -13,9 +13,8 @@
 	import HealthSyncBanner from '#lib/components/google-health/HealthSyncBanner.svelte';
 	import HealthTrendChart from '#lib/components/google-health/HealthTrendChart.svelte';
 	import { dayFromNumber, dayNumber } from '#lib/days.js';
-	import { formatDateLong } from '#lib/format.js';
 	import { categoryLabel, metricLabel } from '#lib/google-health/labels.js';
-	import { summaryNumber } from '#lib/google-health/view.js';
+	import { formatRecordedDate, summaryNumber } from '#lib/google-health/view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { compareSleepSources } from '#lib/sleep-sources.js';
 	import { cn } from '#lib/utils.js';
@@ -79,11 +78,6 @@
 	// change drop to a second line under the metric and the figure.
 	const LEDGER =
 		'grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto_minmax(6.5rem,auto)] sm:gap-x-10';
-
-	const recordedAt = (summary: { latestTimestamp: number | null; localDate: string }) =>
-		formatDateLong(
-			summary.latestTimestamp ?? new Date(`${summary.localDate}T00:00:00.000Z`).getTime()
-		);
 </script>
 
 <svelte:head>
@@ -249,7 +243,11 @@
 										{metricLabel(metric.dataType)}
 									</span>
 									<span class="text-sm whitespace-nowrap text-ink-3">
-										{recordedAt(metric.latestSummary)}
+										{formatRecordedDate(
+											metric,
+											metric.latestSummary.latestTimestamp,
+											metric.latestSummary.localDate
+										)}
 									</span>
 									<span class="text-right">{metric.latestSummary.count}</span>
 								</a>

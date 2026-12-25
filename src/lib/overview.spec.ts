@@ -14,6 +14,7 @@ import {
 	sleepReadiness,
 	summarizeCircadian,
 	summarizePeriod,
+	summarizeVitals,
 	workloadRatio,
 	workoutNights,
 	workoutTimingImpact
@@ -440,5 +441,49 @@ describe('sleepFactors evidence', () => {
 		expect(
 			sleepFactors(alone, recordsByDay(alone, [])).find((factor) => factor.note === 'Marginal')
 		).toMatchObject({ clear: true });
+	});
+});
+
+describe('summarizeVitals', () => {
+	const TO = '2026-10-31';
+	const vitals = (
+		daysAgo: number,
+		values: { hrvMs?: number; rhrBpm?: number; weightKg?: number }
+	) => ({
+		day: dayFromNumber(dayNumber(TO) - daysAgo),
+		...values
+	});
+	/** 40 ms for three weeks, then 60 ms for the last seven days. */
+	const month = Array.from({ length: 28 }, (_, index) =>
+		vitals(27 - index, { hrvMs: index < 21 ? 40 : 60, rhrBpm: index < 21 ? 56 : 52 })
+	);
+
+	it('compares the last 7 days with the last 28, whatever period is shown', () => {
+		const older = vitals(200, { hrvMs: 500, rhrBpm: 200 });
+		for (const from of ['2026-10-25', '2026-10-02', '2026-01-01', null]) {
+			expect(summarizeVitals([older, ...month], from, TO)).toMatchObject({
+				weekHrvMs: 60,
+				hrvDeltaMs: 15,
+				weekRhrBpm: 52,
+				rhrDeltaBpm: -3
+			});
+		}
+	});
+
+	it('gives no change before there is anything older than the week', () => {
+		expect(summarizeVitals(month.slice(-7), null, TO)).toMatchObject({
+			weekHrvMs: 60,
+			hrvDeltaMs: null
+		});
+	});
+
+	it('leaves out readings older than the week and weights outside the period', () => {
+		const old = [vitals(60, { hrvMs: 40, weightKg: 80 }), vitals(50, { hrvMs: 42, weightKg: 79 })];
+		expect(summarizeVitals(old, '2026-10-02', TO)).toBeNull();
+		expect(summarizeVitals(old, null, TO)).toMatchObject({
+			weekHrvMs: null,
+			latestWeightKg: 79,
+			weightChangeKg: -1
+		});
 	});
 });

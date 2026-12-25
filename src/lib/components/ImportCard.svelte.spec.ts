@@ -81,6 +81,20 @@ describe('Sleep Cycle import feedback', () => {
 		await expect.element(page.getByText('CSV rows: 3, 5.')).toBeInTheDocument();
 	});
 
+	it('lets the same file be chosen again after it was corrected', async () => {
+		render(ImportCard, { title: 'Sleep Cycle', description: 'CSV', kind: 'sleep' });
+		const input = page.getByLabelText('Sleep Cycle');
+		const row = '2026-10-27 23:00:00;2026-10-28 07:00:00;80%';
+		await userEvent.upload(
+			input,
+			new File([`Went to bed;Woke up;Sleep quality\n${row}`], 'sleep.csv', { type: 'text/csv' })
+		);
+		await expect.element(page.getByText('1 records ready to import')).toBeInTheDocument();
+		await expect.element(page.getByText('sleep.csv')).toBeInTheDocument();
+		// Browsers only report a change when the input does not already hold the file.
+		expect((input.element() as HTMLInputElement).files).toHaveLength(0);
+	});
+
 	it('clears the invalid-row report when a different valid file is selected', async () => {
 		render(ImportCard, { title: 'Sleep Cycle', description: 'CSV', kind: 'sleep' });
 		const header = 'Went to bed;Woke up;Sleep quality';

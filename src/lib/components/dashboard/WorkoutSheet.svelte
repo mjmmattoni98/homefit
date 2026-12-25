@@ -24,6 +24,8 @@
 		for (const exercise of workout?.exercises ?? []) {
 			for (const set of exercise.sets) {
 				sets++;
+				// Warm-ups are left out of the volume, as in the list of workouts.
+				if (set.setType.toLowerCase() === 'warmup') continue;
 				if (set.weightKg != null && set.reps != null) volume += set.weightKg * set.reps;
 			}
 		}

@@ -106,6 +106,15 @@ describe('compareSleepSources', () => {
 });
 
 describe('source availability in the selected period', () => {
+	it('pairs a tracker left running with a sleep dated two evenings later', () => {
+		const sc = scNight('2026-03-31', '2026-04-01T04:59:00Z', '2026-04-02T08:30:00Z', 420, 1651);
+		const gh = ghNight('2026-04-02', '2026-04-02T05:00:00Z', '2026-04-02T08:30:00Z', 200, 210);
+		expect(compareSleepSources([sc], [gh], 'UTC')).toMatchObject({
+			sharedNights: 1,
+			points: [{ night: '2026-03-31' }]
+		});
+	});
+
 	it('distinguishes older Sleep Cycle history from current Google sleep', () => {
 		const old = scNight('2026-04-01', '2026-04-01T22:00:00Z', '2026-04-02T06:00:00Z', 420, 480);
 		const current = ghNight('2026-11-08', '2026-11-08T22:00:00Z', '2026-11-09T06:00:00Z', 420, 480);

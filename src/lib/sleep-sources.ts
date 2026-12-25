@@ -3,7 +3,6 @@
  * the same nights — without summing overlapping records.
  */
 import type { GoogleSleepNight, SleepNight } from '#lib/server/sleep.js';
-import { dayFromNumber, dayNumber } from '#lib/days.js';
 import { mean } from '#lib/stats.js';
 
 /** Shorter sleeps are naps or incomplete nights and stay out of nightly source comparisons. */
@@ -183,10 +182,8 @@ export function compareSleepSources(
 	for (const [night, sc] of scByNight) {
 		let match: GoogleSleepNight | undefined;
 		let longest = 0;
-		// Sleeps that overlap begin less than a day apart, so their dates are at most one apart.
-		for (const offset of [-1, 0, 1]) {
-			const gh = unmatched.get(dayFromNumber(dayNumber(night) + offset));
-			if (gh === undefined) continue;
+		// Any date can match: a tracker left running makes a sleep that began days before the other.
+		for (const gh of unmatched.values()) {
 			const overlap = overlapSeconds(sc.wentToBed, sc.wokeUp, gh.startTime, gh.endTime);
 			if (overlap >= 3600 && overlap > longest) {
 				longest = overlap;

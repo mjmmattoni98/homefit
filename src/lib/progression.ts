@@ -35,17 +35,17 @@ const WEIGHT_LOOKAHEAD_DAYS = 7;
  */
 function findScaleWeight(
 	startTime: number,
-	scaleWeights: readonly { day: string; weightKg: number }[]
+	weighIns: readonly { dayNumber: number; weightKg: number }[]
 ): number | null {
 	const sessionDay = Math.floor(startTime / DAY_MS);
 	let found: number | null = null;
 	let closest = Infinity;
-	for (const { day, weightKg } of scaleWeights) {
-		const daysAfter = dayNumber(day) - sessionDay;
+	for (const weighIn of weighIns) {
+		const daysAfter = weighIn.dayNumber - sessionDay;
 		if (daysAfter < -WEIGHT_LOOKBACK_DAYS || daysAfter > WEIGHT_LOOKAHEAD_DAYS) continue;
 		if (Math.abs(daysAfter) < closest) {
 			closest = Math.abs(daysAfter);
-			found = weightKg;
+			found = weighIn.weightKg;
 		}
 	}
 	return found;
@@ -97,6 +97,12 @@ export function summarizeExerciseProgression(
 	let runningReps = 0;
 	let prCount = 0;
 
+	// Parsed once: years of weigh-ins are searched for every session.
+	const weighIns = scaleWeights.map(({ day, weightKg }) => ({
+		dayNumber: dayNumber(day),
+		weightKg
+	}));
+
 	for (const [index, session] of sessions.entries()) {
 		const isFirst = index === 0;
 		const isWeightPr = session.maxWeight > runningWeight && session.maxWeight > 0 && !isFirst;
@@ -133,7 +139,7 @@ export function summarizeExerciseProgression(
 			longestDuration = session;
 		}
 
-		const bodyweightKg = findScaleWeight(session.startTime, scaleWeights);
+		const bodyweightKg = findScaleWeight(session.startTime, weighIns);
 		const relativeE1rm =
 			bodyweightKg !== null && bodyweightKg > 0 && session.e1rm > 0
 				? session.e1rm / bodyweightKg

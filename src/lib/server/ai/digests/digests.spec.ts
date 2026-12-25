@@ -31,14 +31,12 @@ describe('AI digests', () => {
 	});
 
 	async function seedFitnessData() {
-		await test.db
-			.insert(sleepRecord)
-			.values(
-				nightRow(userId, '2026-12-16T06:30:00Z', {
-					sleepQuality: 82,
-					timeAsleepSeconds: 7.25 * 3600
-				})
-			);
+		await test.db.insert(sleepRecord).values(
+			nightRow(userId, '2026-12-16T06:30:00Z', {
+				sleepQuality: 82,
+				timeAsleepSeconds: 7.25 * 3600
+			})
+		);
 		const [session] = await test.db
 			.insert(workout)
 			.values({

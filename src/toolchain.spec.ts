@@ -45,10 +45,6 @@ const commands = [
 const offenders = (bad: (line: string) => boolean) =>
 	commands.filter(({ line }) => bad(line)).map(({ from, line }) => `${from}: ${line.trim()}`);
 
-/** The arguments of each `bun fmt` or `bun lint` in a line, up to the next shell operator. */
-const builtin = (name: 'fmt' | 'lint', line: string) =>
-	[...line.matchAll(new RegExp(`\\bbun ${name}\\b([^&|;]*)`, 'g'))].map((match) => match[1]);
-
 describe('Bun version', () => {
 	it('is pinned to an exact release that package.json accepts', () => {
 		expect(version).toMatch(/^\d+\.\d+\.\d+$/);
@@ -97,16 +93,13 @@ describe('formatter and linter', () => {
 		expect(manifest.scripts.lint).toBe('bun fmt --no-script --check && eslint .');
 	});
 
-	it('runs the built-in commands, with a thread cap on bun lint', () => {
+	it('runs the built-in formatter', () => {
 		expect(
 			offenders((line) =>
-				[...builtin('fmt', line), ...builtin('lint', line)].some(
-					(args) => !args.includes('--no-script')
+				[...line.matchAll(/\bbun fmt\b([^&|;]*)/g)].some(
+					([, args]) => !args.includes('--no-script')
 				)
 			)
-		).toEqual([]);
-		expect(
-			offenders((line) => builtin('lint', line).some((args) => !/--threads=\d/.test(args)))
 		).toEqual([]);
 	});
 

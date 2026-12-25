@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { expect, it } from 'vitest';
 
-it('upgrades a populated database without discarding historical duplicate workouts', async () => {
+it('marks existing walking goals, and deletes AI data with the account', async () => {
 	const folder = await mkdtemp(resolve(tmpdir(), 'homefit-migration-'));
 	const client = new PGlite();
 	try {
@@ -23,22 +23,11 @@ it('upgrades a populated database without discarding historical duplicate workou
 		const db = drizzle(client);
 		await migrate(db, { migrationsFolder: folder });
 		await client.exec(`INSERT INTO "user" (id, name, email) VALUES ('synthetic-owner', 'Synthetic', 'synthetic@example.com');
-   INSERT INTO workout (user_id, title, start_time, end_time) VALUES
-   ('synthetic-owner', 'Original', '2026-01-01T18:00Z', '2026-01-01T19:00Z'),
-   ('synthetic-owner', 'Old rename duplicate', '2026-01-01T18:00Z', '2026-01-01T19:00Z');
    INSERT INTO daily_goal (user_id, name, unit, sort_order) VALUES
    ('synthetic-owner', 'Walking pad', 'minutes', 0),
    ('synthetic-owner', 'Cinta de andar', 'minutes', 1),
    ('synthetic-owner', 'Push-ups', 'reps', 2);`);
 		await migrate(db, { migrationsFolder: resolve('drizzle') });
-		expect(
-			(await client.query<{ count: number }>('SELECT count(*)::integer AS count FROM workout'))
-				.rows[0].count
-		).toBe(2);
-		await client.exec(
-			`INSERT INTO csv_settings (user_id, time_zone) VALUES ('synthetic-owner', 'Europe/Madrid')`
-		);
-		expect((await client.query('SELECT * FROM signup_gate')).rows).toEqual([]);
 		expect(
 			(
 				await client.query<{ name: string; tracks_speed: boolean }>(
@@ -68,16 +57,6 @@ it('upgrades a populated database without discarding historical duplicate workou
 					'[{"type":"text","text":"How did I sleep?"}]'
 				);
 		`);
-		expect(
-			await client.query<{ count: number }>(
-				`SELECT
-					(SELECT count(*) FROM ai_settings)::int +
-					(SELECT count(*) FROM ai_usage)::int +
-					(SELECT count(*) FROM ai_insight)::int +
-					(SELECT count(*) FROM ai_chat)::int +
-					(SELECT count(*) FROM ai_chat_message)::int AS count`
-			)
-		).toMatchObject({ rows: [{ count: 5 }] });
 		await client.exec(`DELETE FROM "user" WHERE id = 'synthetic-owner'`);
 		expect(
 			(

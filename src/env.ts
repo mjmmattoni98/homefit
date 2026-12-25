@@ -39,21 +39,12 @@ export const variables = defineEnvVars({
 	POSTGRES_HOST: {
 		description:
 			'PostgreSQL hostname. Defaults to `localhost`. Docker Compose sets this to `db` for the app container.',
-		schema: v.pipe(
-			withDefault('localhost'),
-			v.check((value) => /^[A-Za-z0-9._-]+$/.test(value), 'POSTGRES_HOST must be a hostname')
-		)
+		schema: withDefault('localhost')
 	},
 	POSTGRES_PORT: {
 		description:
-			'PostgreSQL port. Defaults to `5432`. Docker Compose publishes the database on this port and connects the app container to port 5432.',
-		schema: v.pipe(
-			withDefault('5432'),
-			v.check((value) => {
-				const port = Number(value);
-				return /^\d+$/.test(value) && Number.isInteger(port) && port >= 1 && port <= 65535;
-			}, 'POSTGRES_PORT must be an integer from 1 to 65535')
-		)
+			'PostgreSQL port. Defaults to `5432`. `bun run db:start` publishes the database on this port; `docker compose up` does not publish it and connects the app container to port 5432.',
+		schema: withDefault('5432')
 	},
 	ORIGIN: {
 		description:
@@ -95,11 +86,7 @@ export const variables = defineEnvVars({
 		description:
 			'Deployment this process belongs to. `main` is your data. `test` is the disposable stack from `compose.test.yaml` and only starts when `POSTGRES_DB` is `homefit_test`.',
 		schema: v.pipe(
-			v.optional(v.string(), ''),
-			v.transform((value) => {
-				const trimmed = value.trim();
-				return trimmed === '' ? 'main' : trimmed;
-			}),
+			withDefault('main'),
 			v.picklist(['main', 'test'], 'HOMEFIT_INSTANCE must be "main" or "test"')
 		)
 	},

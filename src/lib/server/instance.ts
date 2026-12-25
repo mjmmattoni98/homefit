@@ -1,17 +1,14 @@
 /** Database name reserved for the disposable Compose project in `compose.test.yaml`. */
 export const TEST_DATABASE_NAME = 'homefit_test';
 
-const INSTANCES = ['main', 'test'] as const;
-
-export type HomefitInstance = (typeof INSTANCES)[number];
-
+/** Values that `src/env.ts` has already trimmed and validated. */
 export interface InstanceBoundary {
-	instance: string;
+	instance: 'main' | 'test';
 	database: string;
-	googleHealthClientId?: string | undefined;
-	googleHealthClientSecret?: string | undefined;
-	googleHealthEncryptionKey?: string | undefined;
-	aiGatewayApiKey?: string | undefined;
+	googleHealthClientId?: string;
+	googleHealthClientSecret?: string;
+	googleHealthEncryptionKey?: string;
+	aiGatewayApiKey?: string;
 }
 
 /**
@@ -19,12 +16,7 @@ export interface InstanceBoundary {
  * credentials, and when the main stack is pointed at the disposable database.
  */
 export function assertInstanceBoundary(input: InstanceBoundary): void {
-	if (!INSTANCES.includes(input.instance as HomefitInstance)) {
-		throw new Error('HOMEFIT_INSTANCE must be "main" or "test".');
-	}
-	const instance = input.instance as HomefitInstance;
-	const database = input.database.trim();
-
+	const { instance, database } = input;
 	if (instance === 'test' && database !== TEST_DATABASE_NAME) {
 		throw new Error(`HOMEFIT_INSTANCE=test only starts when POSTGRES_DB is ${TEST_DATABASE_NAME}.`);
 	}
@@ -42,7 +34,7 @@ export function assertInstanceBoundary(input: InstanceBoundary): void {
 			['GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY', input.googleHealthEncryptionKey],
 			['AI_GATEWAY_API_KEY', input.aiGatewayApiKey]
 		] as const
-	).filter(([, value]) => (value ?? '').trim() !== '');
+	).filter(([, value]) => value);
 	if (present.length > 0) {
 		throw new Error(
 			`The test stack starts with external integrations disabled. Unset ${present.map(([name]) => name).join(', ')}.`

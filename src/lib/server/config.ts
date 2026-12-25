@@ -10,24 +10,10 @@ import {
 	GOOGLE_HEALTH_WEBHOOK_AUTHORIZATION,
 	HOMEFIT_AI_DAILY_LIMIT,
 	HOMEFIT_AI_MODEL,
-	HOMEFIT_INSTANCE,
-	ORIGIN,
-	POSTGRES_DB
+	ORIGIN
 } from '$app/env/private';
 import { loadAiConfig } from './ai/config';
-import { assertInstanceBoundary } from './instance';
 import { loadGoogleHealthConfig } from './google-health/config';
-
-if (!building && process.env.VITEST === undefined) {
-	assertInstanceBoundary({
-		instance: HOMEFIT_INSTANCE,
-		database: POSTGRES_DB,
-		googleHealthClientId: GOOGLE_HEALTH_CLIENT_ID,
-		googleHealthClientSecret: GOOGLE_HEALTH_CLIENT_SECRET,
-		googleHealthEncryptionKey: GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY,
-		aiGatewayApiKey: AI_GATEWAY_API_KEY
-	});
-}
 
 /** Google Health settings, or `null` when the optional integration is not configured. */
 export const googleHealthConfig =

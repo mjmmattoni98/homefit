@@ -15,15 +15,13 @@ import { authEndpointRequests } from '#lib/server/rate-limit.js';
 export const init: ServerInit = async () => {
 	if (building) return;
 	if (RUN_MIGRATIONS) await runMigrations(pool);
-	if (googleHealthConfig !== null || aiConfig !== null) {
-		await startJobs({
-			connectionString: databaseUrl,
-			db,
-			googleHealth: googleHealthConfig,
-			ai: aiConfig,
-			worker: BACKGROUND_JOBS
-		});
-	}
+	await startJobs({
+		connectionString: databaseUrl,
+		db,
+		googleHealth: googleHealthConfig,
+		ai: aiConfig,
+		worker: BACKGROUND_JOBS
+	});
 	process.once('sveltekit:shutdown', async () => {
 		await stopJobs();
 		await pool.end();

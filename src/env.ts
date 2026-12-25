@@ -4,11 +4,7 @@ import * as v from 'valibot';
 import { DEFAULT_AI_MODEL, isValidAiModelId } from './lib/server/ai/model-id';
 
 const optionalString = v.optional(v.pipe(v.string(), v.trim()), '');
-const booleanFlag = (fallback: boolean) =>
-	v.pipe(
-		v.optional(v.string(), fallback ? 'true' : 'false'),
-		v.transform((value) => ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase()))
-	);
+/** A blank line in `.env` arrives as an empty string and means the same as no line. */
 const withDefault = (fallback: string) =>
 	v.pipe(
 		v.optional(v.string(), ''),
@@ -16,6 +12,11 @@ const withDefault = (fallback: string) =>
 			const trimmed = value.trim();
 			return trimmed === '' ? fallback : trimmed;
 		})
+	);
+const booleanFlag = (fallback: boolean) =>
+	v.pipe(
+		withDefault(String(fallback)),
+		v.transform((value) => ['1', 'true', 'yes', 'on'].includes(value.toLowerCase()))
 	);
 // Required at runtime, but not while `vite build` analyses the app or Vitest runs unit tests.
 const lenient = building || process.env.VITEST !== undefined;
@@ -122,11 +123,11 @@ export const variables = defineEnvVars({
 	},
 	GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY_VERSION: {
 		description: 'Version label of the active token encryption key.',
-		schema: v.optional(v.pipe(v.string(), v.trim()), 'v1')
+		schema: withDefault('v1')
 	},
 	GOOGLE_HEALTH_TOKEN_PREVIOUS_KEYS: {
 		description: 'JSON object mapping retired key versions to keys, used during key rotation.',
-		schema: v.optional(v.pipe(v.string(), v.trim()), '{}')
+		schema: withDefault('{}')
 	},
 	GOOGLE_HEALTH_WEBHOOK_AUTHORIZATION: {
 		description:
@@ -149,7 +150,7 @@ export const variables = defineEnvVars({
 	HOMEFIT_AI_DAILY_LIMIT: {
 		description: 'Maximum button and chat AI requests per account and local day. Defaults to 50.',
 		schema: v.pipe(
-			v.optional(v.string(), '50'),
+			withDefault('50'),
 			v.transform((value) => Number(value)),
 			v.number(),
 			v.integer(),

@@ -75,7 +75,7 @@ async function buildDigest(
 		}
 		case 'exercise':
 			if (subject.length === 0 || subject.length > 500) throw new AiNotFoundError();
-			return buildExerciseDigest(db, userId, subject);
+			return buildExerciseDigest(db, userId, subject, context.timeZone);
 		case 'goals':
 			if (subject !== '') throw new AiNotFoundError();
 			return buildGoalsDigest(db, userId, context.today, context.timeZone);

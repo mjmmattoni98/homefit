@@ -24,7 +24,7 @@ import { buildExerciseDigest } from './digests/exercise';
 import { requireDateRange } from './digests/shared';
 import { aiChat, aiChatMessage } from '../db/schema';
 import type { Database } from '../db/types';
-import { loadDashboard } from '../dashboard';
+import { loadDashboard, localDate } from '../dashboard';
 import { loadGoalHistory } from '../daily-goals';
 import { getMetricTrend } from '../google-health/records';
 import { listExercises } from '../workouts';
@@ -290,13 +290,13 @@ export function buildChatTools(
 					title: exercise.exerciseTitle,
 					mode: exercise.mode,
 					sets: exercise.setsCount,
-					lastPerformed: new Date(exercise.lastPerformed).toISOString().slice(0, 10)
+					lastPerformed: localDate(timeZone, new Date(exercise.lastPerformed))
 				}))
 		}),
 		exerciseProgress: tool({
 			description: 'Read compact progression for one exercise title.',
 			inputSchema: z.object({ title: z.string().trim().min(1).max(500) }),
-			execute: async ({ title }) => (await buildExerciseDigest(db, userId, title)).data
+			execute: async ({ title }) => (await buildExerciseDigest(db, userId, title, timeZone)).data
 		}),
 		healthMetric: tool({
 			description: 'Read Google Health daily summaries for one metric and local-date range.',

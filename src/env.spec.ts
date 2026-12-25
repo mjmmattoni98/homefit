@@ -69,3 +69,28 @@ describe('AI environment variables', () => {
 		await expect(read(model, 'not-a-gateway-model')).rejects.toThrow(/HOMEFIT_AI_MODEL/);
 	});
 });
+
+describe('variables left blank in .env', () => {
+	it.each([
+		['RUN_MIGRATIONS', true],
+		['BACKGROUND_JOBS', true],
+		['DISABLE_SIGNUP', false],
+		['HOMEFIT_AI_DAILY_LIMIT', 50],
+		['GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY_VERSION', 'v1'],
+		['GOOGLE_HEALTH_TOKEN_PREVIOUS_KEYS', '{}']
+	] as const)('%s keeps its default', async (name, expected) => {
+		const schema = variables[name].schema as EnvSchema;
+		expect(await read(schema, undefined)).toBe(expected);
+		expect(await read(schema, '')).toBe(expected);
+		expect(await read(schema, ' ')).toBe(expected);
+	});
+
+	it('still reads flags and limits that are set', async () => {
+		const flag = variables.RUN_MIGRATIONS.schema as EnvSchema;
+		const limit = variables.HOMEFIT_AI_DAILY_LIMIT.schema as EnvSchema;
+		expect(await read(flag, 'false')).toBe(false);
+		expect(await read(flag, ' YES ')).toBe(true);
+		expect(await read(limit, '75')).toBe(75);
+		await expect(read(limit, '0')).rejects.toThrow();
+	});
+});

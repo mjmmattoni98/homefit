@@ -24,7 +24,3 @@ export function requireDateRange(from: string, to: string, maximumDays = 366): n
 	}
 	return days;
 }
-
-export function isoTimestamp(epochMs: number): string {
-	return new Date(epochMs).toISOString();
-}

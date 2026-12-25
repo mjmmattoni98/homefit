@@ -853,7 +853,10 @@ describe('Google Health webhooks', () => {
 		expect(await weightRecords(userId)).toEqual([[unnamed, 71]]);
 	});
 
-	it('removes only the records inside a civil window, not one that starts where it ends', async () => {
+	it.each([
+		['whole seconds', 0, ''],
+		['fractions of a second', 250_000_000, '.25']
+	])('removes only the records inside a civil window bounded by %s', async (_, nanos, fraction) => {
 		const signing = await signatureFixture();
 		google.keyset = signing.keyset;
 		google.grantedScopes = ['https://www.googleapis.com/auth/googlehealth.nutrition.readonly'];
@@ -862,13 +865,15 @@ describe('Google Health webhooks', () => {
 		const [year, month, date] = day.split('-').map(Number);
 		const civil = (hours: number, minutes: number) => ({
 			date: { year, month, day: date },
-			time: { hours, minutes }
+			time: { hours, minutes, nanos }
 		});
 		const meal = (name: string, start: [number, number], end: [number, number]) => ({
 			nutritionLog: {
 				interval: {
-					startTime: new Date(Date.UTC(year, month - 1, date, ...start)).toISOString(),
-					endTime: new Date(Date.UTC(year, month - 1, date, ...end)).toISOString(),
+					startTime: new Date(
+						Date.UTC(year, month - 1, date, ...start, 0, nanos / 1e6)
+					).toISOString(),
+					endTime: new Date(Date.UTC(year, month - 1, date, ...end, 0, nanos / 1e6)).toISOString(),
 					civilStartTime: civil(...start),
 					civilEndTime: civil(...end)
 				},
@@ -892,7 +897,10 @@ describe('Google Health webhooks', () => {
 				);
 			return rows.map((row) => row.time).sort();
 		};
-		expect(await startTimes()).toEqual([`${day}T12:00:00`, `${day}T12:30:00`]);
+		expect(await startTimes()).toEqual([
+			`${day}T12:00:00${fraction}`,
+			`${day}T12:30:00${fraction}`
+		]);
 
 		const notifyFirstMeal = async (padding: '' | ' ') => {
 			const { data } = notification('UPSERT', daysAgo(10));
@@ -909,11 +917,14 @@ describe('Google Health webhooks', () => {
 
 		google.setPages('nutrition-log', [[first]]);
 		await notifyFirstMeal('');
-		expect(await startTimes()).toEqual([`${day}T12:00:00`, `${day}T12:30:00`]);
+		expect(await startTimes()).toEqual([
+			`${day}T12:00:00${fraction}`,
+			`${day}T12:30:00${fraction}`
+		]);
 
 		google.setPages('nutrition-log', [[]]);
 		await notifyFirstMeal(' ');
-		expect(await startTimes()).toEqual([`${day}T12:30:00`]);
+		expect(await startTimes()).toEqual([`${day}T12:30:00${fraction}`]);
 	});
 
 	it('records a delete-only delivery as a sync so open views refresh', async () => {

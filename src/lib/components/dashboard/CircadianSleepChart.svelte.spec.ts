@@ -2,6 +2,7 @@ import { page } from 'vitest/browser';
 import { expect, it } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { summarizeCircadian } from '#lib/overview.js';
+import { setLocale } from '#lib/paraglide/runtime.js';
 import CircadianSleepChart from './CircadianSleepChart.svelte';
 import '../../../routes/layout.css';
 
@@ -35,4 +36,18 @@ it('draws a night that starts in the afternoon, after a night shift', async () =
 					.length
 		)
 		.toBe(2);
+});
+
+it('announces the hours in the chosen language', async () => {
+	setLocale('es', { reload: false });
+	try {
+		render(CircadianSleepChart, {
+			circadian: summarizeCircadian([night('2026-10-01', 22), night('2026-10-02', 23)], 'UTC')
+		});
+		await expect
+			.element(page.getByRole('slider'))
+			.toHaveAttribute('aria-valuetext', expect.stringContaining('23:00 a 07:00'));
+	} finally {
+		setLocale('en', { reload: false });
+	}
 });

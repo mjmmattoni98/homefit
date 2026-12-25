@@ -6,15 +6,23 @@ import { toast } from 'svelte-sonner';
 import { CSV_DELETE_CONFIRMATION } from '#lib/csv/confirmation.js';
 import ImportCard from './ImportCard.svelte';
 
-const mocks = vi.hoisted(() => ({ importSleepBatch: vi.fn(), deleteCsvData: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+	importSleepBatch: vi.fn(),
+	deleteCsvData: vi.fn(),
+	getImportTimeZone: vi.fn()
+}));
 vi.mock('#lib/remote/imports.remote.js', () => ({
 	importSleepBatch: mocks.importSleepBatch,
 	importWorkoutBatch: vi.fn(),
 	deleteCsvData: mocks.deleteCsvData,
-	getImportTimeZone: vi.fn().mockResolvedValue('UTC')
+	getImportTimeZone: mocks.getImportTimeZone
 }));
 vi.mock('$app/navigation', () => ({ refreshAll: vi.fn() }));
 vi.mock('svelte-sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+beforeEach(() => {
+	mocks.getImportTimeZone.mockReset().mockResolvedValue('UTC');
+});
 
 describe('Sleep Cycle import feedback', () => {
 	beforeEach(() => {
@@ -79,6 +87,26 @@ describe('Sleep Cycle import feedback', () => {
 			.element(page.getByRole('status'))
 			.toHaveTextContent('Imported 1, updated 0, skipped 1');
 		await expect.element(page.getByText('CSV rows: 3, 5.')).toBeInTheDocument();
+	});
+
+	it('does not blame the file when the server cannot be reached', async () => {
+		mocks.getImportTimeZone.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		render(ImportCard, { title: 'Sleep Cycle', description: 'CSV', kind: 'sleep' });
+		const input = page.getByLabelText('Sleep Cycle');
+		const file = new File(
+			['Went to bed;Woke up;Sleep quality\n2026-10-27 23:00:00;2026-10-28 07:00:00;80%'],
+			'sleep.csv',
+			{ type: 'text/csv' }
+		);
+		await userEvent.upload(input, file);
+		await expect
+			.element(page.getByRole('alert'))
+			.toHaveTextContent(
+				'The server did not answer, so the file was not read. Choose it again to retry.'
+			);
+		await userEvent.upload(input, file);
+		await expect.element(page.getByText('1 records ready to import')).toBeInTheDocument();
+		await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
 	});
 
 	it('lets the same file be chosen again after it was corrected', async () => {

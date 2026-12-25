@@ -78,18 +78,13 @@
 				volume: Number(s.distanceKm.toFixed(2))
 			}));
 		}
-		if (mode === 'duration') {
-			return sessions.map((s) => ({
-				date: new Date(s.startTime),
-				volume: Number((s.durationSeconds / 60).toFixed(1))
-			}));
-		}
+		// The line above already shows the minutes of each session.
+		if (mode === 'duration') return [];
 		return sessions.map((s) => ({ date: new Date(s.startTime), volume: Math.round(s.volume) }));
 	});
 	const barUnit = $derived.by(() => {
 		if (mode === 'bodyweight') return 'reps';
 		if (mode === 'cardio') return 'km';
-		if (mode === 'duration') return 'min';
 		return undefined;
 	});
 
@@ -456,8 +451,6 @@
 								{m.ex_total_reps()}
 							{:else if mode === 'cardio'}
 								{m.ex_distance_session()}
-							{:else if mode === 'duration'}
-								{m.ex_duration_progression()}
 							{:else}
 								{m.ex_volume_session()}
 							{/if}
@@ -468,8 +461,6 @@
 								{m.ex_total_reps_desc()}
 							{:else if mode === 'cardio'}
 								{m.ex_distance_desc()}
-							{:else if mode === 'duration'}
-								{m.ex_duration_desc()}
 							{:else}
 								{m.ex_volume_desc()}
 							{/if}

@@ -252,7 +252,11 @@
 						variant="destructive"
 						class="sm:ml-auto"
 						disabled={isPending}
-						onclick={() => (deleteOpen = true)}
+						onclick={() => {
+							// Escape closes the dialog without clearing the phrase.
+							deleteConfirmation = '';
+							deleteOpen = true;
+						}}
 					>
 						{m.google_health_delete_data()}
 					</Button>

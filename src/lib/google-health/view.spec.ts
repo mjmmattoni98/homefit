@@ -42,6 +42,8 @@ describe('Google Health view helpers', () => {
 		expect(formatRecordedDate({ recordKind: 'sample' }, noon, '2026-08-20')).toBe('Aug 21, 2026');
 		expect(formatRecordedDate({ recordKind: 'daily' }, noon, '2026-08-20')).toBe('Aug 20, 2026');
 		expect(formatRecordedDate({ recordKind: 'sample' }, null, '2026-08-20')).toBe('Aug 20, 2026');
+		// Foods and units are stored without a date, as the first of January 1970.
+		expect(formatRecordedDate({ recordKind: 'reference' }, 0, '1970-01-01')).toBeNull();
 	});
 
 	it('uses the registry aggregation when selecting a summary value', () => {

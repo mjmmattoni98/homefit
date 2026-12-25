@@ -163,7 +163,7 @@
 		{#if vitals !== null}
 			<div class="mt-10 border-t border-rule pt-7">
 				<h3 class="text-base font-medium text-ink">{m.readiness_vitals_title()}</h3>
-				<dl class="mt-4 grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-3 sm:gap-x-12">
+				<dl class="mt-4 grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-3 sm:gap-x-12 lg:grid-cols-4">
 					{#if vitals.weekHrvMs !== null}
 						<div class="flex min-w-0 flex-col gap-1">
 							<dt class="text-sm text-ink-3">{m.readiness_hrv()}</dt>
@@ -232,11 +232,21 @@
 							{#if vitals.weightChangeKg !== null}
 								<dd class="text-sm text-ink-3">
 									{formatSigned(vitals.weightChangeKg, 1)} kg
-									{#if vitals.latestBodyFatPct !== null}
-										, {vitals.latestBodyFatPct.toFixed(1)}%
-									{/if}
 								</dd>
 							{/if}
+						</div>
+					{/if}
+
+					{#if vitals.latestBodyFatPct !== null}
+						<div class="flex min-w-0 flex-col gap-1">
+							<dt class="text-sm text-ink-3">{m.readiness_body_fat()}</dt>
+							<dd>
+								<Measure
+									value={`${formatNumber(vitals.latestBodyFatPct, 1, 1)} %`}
+									class="text-3xl font-figure sm:text-4xl"
+									unitClass="ml-[0.2em] text-[0.45em] font-medium text-ink-3"
+								/>
+							</dd>
 						</div>
 					{/if}
 				</dl>

@@ -67,7 +67,10 @@
 			day: 'numeric',
 			month: 'short'
 		});
-		return `${date}: ${formatEveningMinute(p.bedMinute)} to ${formatEveningMinute(p.wakeMinute)}`;
+		return `${date}: ${m.chart_time_range({
+			from: formatEveningMinute(p.bedMinute),
+			to: formatEveningMinute(p.wakeMinute)
+		})}`;
 	});
 </script>
 

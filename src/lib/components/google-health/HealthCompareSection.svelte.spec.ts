@@ -46,6 +46,23 @@ describe('HealthCompareSection', () => {
 			.toHaveAttribute('aria-valuetext', expect.stringMatching(/Dec 2.*5,000.*2,200/));
 	});
 
+	it('dates the second metric by its own day in the next-day comparison', async () => {
+		render(HealthCompareSection, {
+			metrics: [
+				metric('steps', 'steps', [4000, 5000, 6000, 7000]),
+				metric('total-calories', 'kcal', [2100, 2200, 2300, 2400])
+			]
+		});
+		await page.getByRole('radio', { name: 'Next day (+1d)' }).click();
+		const chart = page.getByRole('slider');
+		(chart.element() as HTMLElement).focus();
+		await userEvent.keyboard('{Home}{ArrowRight}');
+		await expect
+			.element(chart)
+			.toHaveAttribute('aria-valuetext', expect.stringMatching(/Dec 2.*5,000.*\(Dec 3\) 2,300/));
+		await expect.element(page.getByText('Dec 3', { exact: true }).last()).toBeVisible();
+	});
+
 	it('keeps the day chosen with the keyboard when the mouse leaves the chart', async () => {
 		render(HealthCompareSection, {
 			metrics: [

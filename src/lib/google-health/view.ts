@@ -49,13 +49,15 @@ export function isHealthDataType(value: string): boolean {
 
 /**
  * The date of a record, written out. Daily records hold a calendar date, stored as midnight UTC,
- * which is still the day before in time zones west of UTC.
+ * which is still the day before in time zones west of UTC. Reference records, such as foods, have
+ * no date and give null.
  */
 export function formatRecordedDate(
 	metric: Pick<HealthMetric, 'recordKind'>,
 	timestamp: number | null,
 	localDate: string
-): string {
+): string | null {
+	if (metric.recordKind === 'reference') return null;
 	const isDate = timestamp === null || metric.recordKind === 'daily';
 	return formatDateLong(isDate ? dayToDate(localDate).getTime() : timestamp);
 }

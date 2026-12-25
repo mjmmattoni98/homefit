@@ -119,9 +119,11 @@
 		{:else}
 			<span class={cn('block', night ? 'text-moon-2' : 'text-ink-2')}>{value}</span>
 		{/if}
-		<span class={cn('block text-sm whitespace-nowrap', night ? 'text-moon-2' : 'text-ink-3')}>
-			{m.health_last_recorded({ date: lastRecorded })}
-		</span>
+		{#if lastRecorded !== null}
+			<span class={cn('block text-sm whitespace-nowrap', night ? 'text-moon-2' : 'text-ink-3')}>
+				{m.health_last_recorded({ date: lastRecorded })}
+			</span>
+		{/if}
 	</span>
 
 	{#if hasTrend}

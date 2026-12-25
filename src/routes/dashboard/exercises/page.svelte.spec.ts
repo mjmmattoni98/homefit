@@ -58,4 +58,11 @@ describe('timed exercise progression', () => {
 		expect(stat?.textContent).toContain('min');
 		expect(stat?.textContent).not.toContain('0.0');
 	});
+
+	it('shows the duration of each session once', async () => {
+		render(ExercisesPage);
+		const headings = page.getByRole('heading', { name: 'Duration per session' });
+		await expect.element(headings.first()).toBeInTheDocument();
+		expect(headings.elements()).toHaveLength(1);
+	});
 });

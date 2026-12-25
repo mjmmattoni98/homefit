@@ -73,6 +73,20 @@ describe('HealthMetricCard', () => {
 			.toHaveAttribute('href', '/dashboard/health/metrics/weight');
 	});
 
+	it('gives no date for reference records, which have none', async () => {
+		render(HealthMetricCard, {
+			metric: metric({
+				dataType: 'food',
+				category: 'nutrition',
+				recordKind: 'reference',
+				primaryUnit: '',
+				latestSummary: summary({ localDate: '1970-01-01', latestValue: null, latestTimestamp: 0 })
+			})
+		});
+		await expect.element(page.getByText('Recorded', { exact: true })).toBeInTheDocument();
+		await expect.element(page.getByText('Last recorded', { exact: false })).not.toBeInTheDocument();
+	});
+
 	it('uses Recorded for a complex metric without a scalar value', async () => {
 		render(HealthMetricCard, {
 			metric: metric({

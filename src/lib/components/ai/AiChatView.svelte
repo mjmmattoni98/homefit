@@ -262,7 +262,7 @@
 			</div>
 		</div>
 
-		{#if statusQuery.current?.configured !== true || !statusQuery.current.enabled}
+		{#if statusQuery.error !== undefined || (status !== undefined && !visible)}
 			<Alert.Root class="mt-8">
 				<AlertCircleIcon data-slot="icon" />
 				<Alert.Title>{m.ai_insight_unavailable()}</Alert.Title>
@@ -280,7 +280,7 @@
 					</a>
 				</Alert.Action>
 			</Alert.Root>
-		{:else if chat === null}
+		{:else if status === undefined || chat === null}
 			<div class="mt-8 flex flex-col gap-4" aria-busy="true">
 				<Skeleton class="h-16 w-2/3" />
 				<Skeleton class="ml-auto h-16 w-2/3" />

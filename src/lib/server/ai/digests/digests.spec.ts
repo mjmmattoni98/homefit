@@ -9,6 +9,7 @@ import {
 	workoutSet
 } from '../../db/schema';
 import { createTestDatabase, createUser, type TestDatabase } from '../../testing/database';
+import { buildChatTools } from '../chat';
 import { buildExerciseDigest } from './exercise';
 import { fingerprint } from './fingerprint';
 import { buildGoalsDigest } from './goals';
@@ -125,6 +126,20 @@ describe('AI digests', () => {
 		expect(onMonday).toMatchObject({ goalCompletion: { completeDays: 1, plannedDaysSoFar: 7 } });
 	});
 
+	it('dates exercise sessions by the local day', async () => {
+		await seedFitnessData();
+		// The workout starts at 18:00 UTC, which is already the 17th in Tokyo.
+		const { data } = await buildExerciseDigest(test.db, userId, 'Bench Press', 'Asia/Tokyo');
+		expect(data).toMatchObject({
+			repMaxes: expect.arrayContaining([expect.objectContaining({ date: '2026-12-17' })]),
+			recentSessions: [{ date: '2026-12-17' }]
+		});
+		const { listExercises } = buildChatTools(test.db, userId, 'Asia/Tokyo', '2026-12-17');
+		expect(
+			await listExercises.execute?.({}, { toolCallId: 'call-1', messages: [], context: {} })
+		).toMatchObject([{ title: 'Bench Press', lastPerformed: '2026-12-17' }]);
+	});
+
 	it('marks a digest empty without treating a missing row as AI data', async () => {
 		const digest = await buildSleepDigest(
 			test.db,
@@ -146,7 +161,7 @@ describe('AI digests', () => {
 			7,
 			new Date('2026-12-21T12:00:00Z')
 		);
-		const exercise = await buildExerciseDigest(test.db, userId, 'Bench Press');
+		const exercise = await buildExerciseDigest(test.db, userId, 'Bench Press', 'UTC');
 		const goals = await buildGoalsDigest(test.db, userId, '2026-12-20', 'UTC');
 		const weekly = await buildWeeklyDigest(test.db, userId, 'UTC', '2026-12-14');
 

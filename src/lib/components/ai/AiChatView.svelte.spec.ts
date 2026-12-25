@@ -21,15 +21,18 @@ const mocks = vi.hoisted(() => ({
 	remove: vi.fn(),
 	goto: vi.fn(),
 	messages: [] as unknown[],
-	loadError: undefined as unknown
+	loadError: undefined as unknown,
+	status: undefined as unknown,
+	statusError: undefined as unknown
 }));
 
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
 vi.mock('#lib/remote/ai.remote.js', () => ({
 	getAiStatus: () => ({
-		current: { configured: true, enabled: true, remaining: 4, limit: 50 },
-		ready: true
+		current: mocks.status,
+		ready: mocks.status !== undefined,
+		error: mocks.statusError
 	}),
 	listChats: () => ({
 		current: [{ id: CHAT, title: 'Leg day and sleep', updatedAt: new Date('2026-12-20') }],
@@ -75,6 +78,8 @@ describe('AI chat', () => {
 		mocks.remove.mockReset();
 		mocks.goto.mockReset();
 		mocks.loadError = undefined;
+		mocks.statusError = undefined;
+		mocks.status = { configured: true, enabled: true, remaining: 4, limit: 50 };
 		mocks.messages = answer(1);
 		await page.viewport(1280, 800);
 	});
@@ -143,6 +148,23 @@ describe('AI chat', () => {
 			await expect.element(page.getByText('You slept well')).toBeVisible();
 			expect(mocks.goto).not.toHaveBeenCalled();
 		});
+	});
+
+	it('shows a placeholder, not an error, until it knows whether AI is available', async () => {
+		mocks.status = undefined;
+		render(AiChatView);
+		await expect.poll(() => document.querySelector('[aria-busy="true"]')).not.toBeNull();
+		await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
+	});
+
+	it.each([
+		['turned off', { configured: true, enabled: false }, undefined],
+		['unreachable', undefined, new Error('Failed to fetch')]
+	])('says AI is unavailable when it is %s', async (_, status, statusError) => {
+		mocks.status = status;
+		mocks.statusError = statusError;
+		render(AiChatView);
+		await expect.element(page.getByText('AI is unavailable right now. Try again.')).toBeVisible();
 	});
 
 	it('says so when a chat cannot be opened', async () => {

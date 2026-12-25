@@ -1,22 +1,24 @@
 import { buildRepMaxLedger, summarizeExerciseProgression } from '#lib/progression.js';
 import type { Database } from '../../db/types';
-import { listScaleWeights } from '../../dashboard';
+import { listScaleWeights, localDate } from '../../dashboard';
 import { exerciseSessions, listExercises } from '../../workouts';
 import type { AiDigest } from './shared';
-import { isoTimestamp, round } from './shared';
+import { round } from './shared';
 
 const RECENT_SESSIONS = 12;
 
 export async function buildExerciseDigest(
 	db: Database,
 	userId: string,
-	exerciseTitle: string
+	exerciseTitle: string,
+	timeZone: string
 ): Promise<AiDigest<Record<string, unknown>>> {
 	const [sessions, scaleWeights, exercises] = await Promise.all([
 		exerciseSessions(db, userId, exerciseTitle),
 		listScaleWeights(db, userId),
 		listExercises(db, userId)
 	]);
+	const day = (epochMs: number) => localDate(timeZone, new Date(epochMs));
 	const summary = summarizeExerciseProgression(sessions, scaleWeights);
 	const recent = sessions.slice(-RECENT_SESSIONS);
 	const older = sessions.slice(0, -RECENT_SESSIONS);
@@ -36,7 +38,7 @@ export async function buildExerciseDigest(
 			repMaxes: buildRepMaxLedger(sessions).map((entry) => ({
 				reps: entry.reps,
 				weightKg: round(entry.weight),
-				date: isoTimestamp(entry.startTime).slice(0, 10),
+				date: day(entry.startTime),
 				exact: entry.exact
 			})),
 			olderSessions:
@@ -44,8 +46,8 @@ export async function buildExerciseDigest(
 					? null
 					: {
 							count: older.length,
-							firstDate: isoTimestamp(older[0].startTime).slice(0, 10),
-							lastDate: isoTimestamp(older.at(-1)!.startTime).slice(0, 10),
+							firstDate: day(older[0].startTime),
+							lastDate: day(older.at(-1)!.startTime),
 							averageEstimatedOneRepMaxKg: round(
 								older.reduce((sum, session) => sum + session.e1rm, 0) / older.length
 							),
@@ -54,7 +56,7 @@ export async function buildExerciseDigest(
 							)
 						},
 			recentSessions: recent.map((session) => ({
-				date: isoTimestamp(session.startTime).slice(0, 10),
+				date: day(session.startTime),
 				sets: session.sets,
 				workingSets: session.workingSets,
 				hardSets: session.hardSets,

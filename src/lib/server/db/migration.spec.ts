@@ -13,7 +13,12 @@ it('upgrades a populated database without discarding historical duplicate workou
 		await cp(resolve('drizzle'), folder, { recursive: true });
 		const journalPath = resolve(folder, 'meta/_journal.json');
 		const journal = JSON.parse(await readFile(journalPath, 'utf8'));
-		journal.entries = journal.entries.slice(0, -2);
+		// Stop before the migration that marks existing walking goals, however many follow it.
+		const cut = journal.entries.findIndex(
+			(entry: { tag: string }) => entry.tag === '0005_walking_speed'
+		);
+		expect(cut).toBeGreaterThan(0);
+		journal.entries = journal.entries.slice(0, cut);
 		await writeFile(journalPath, JSON.stringify(journal));
 		const db = drizzle(client);
 		await migrate(db, { migrationsFolder: folder });

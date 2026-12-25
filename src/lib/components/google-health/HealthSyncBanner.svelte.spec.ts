@@ -31,7 +31,6 @@ vi.mock('$app/state', () => ({ page: { data: { googleHealthEnabled: true } } }))
 function connection(status: string, lastSuccessfulSyncAt?: number): Record<string, unknown> {
 	return {
 		status,
-		grantedScopes: [],
 		syncIssues: [],
 		backfillCompletedTypes: 3,
 		backfillTotalTypes: 7,

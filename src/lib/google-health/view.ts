@@ -1,40 +1,13 @@
 import { dayToDate } from '#lib/days.js';
 import { formatDateLong, formatNumber } from '#lib/format.js';
+import {
+	HEALTH_CATEGORIES,
+	type HealthCategory,
+	type HealthMetric,
+	type HealthSummary
+} from './types';
 
-export const HEALTH_CATEGORIES = [
-	'activity',
-	'vitals',
-	'sleep',
-	'body',
-	'nutrition',
-	'other'
-] as const;
-
-export type HealthCategory = (typeof HEALTH_CATEGORIES)[number];
-export type HealthAggregation = 'sum' | 'average' | 'latest' | 'duration' | null;
-
-export interface HealthSummary {
-	localDate: string;
-	count: number;
-	latestValue: number | null;
-	latestTimestamp: number | null;
-	sum: number | null;
-	average: number | null;
-	min: number | null;
-	max: number | null;
-	durationSeconds: number | null;
-}
-
-export interface HealthMetric {
-	sourceLabel: 'Google Health';
-	dataType: string;
-	category: HealthCategory;
-	recordKind: 'sample' | 'interval' | 'daily' | 'session' | 'reference' | null;
-	aggregation: HealthAggregation;
-	primaryUnit: string | null;
-	latestSummary: HealthSummary;
-	trend?: HealthSummary[];
-}
+export type { HealthCategory, HealthMetric, HealthSummary };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MIN_LOCAL_DATE_EPOCH_MS = -62_135_596_800_000;

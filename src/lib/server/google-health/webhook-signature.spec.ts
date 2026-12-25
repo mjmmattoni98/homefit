@@ -4,19 +4,19 @@ import { verifyGoogleHealthSignature } from './webhook-signature';
 
 describe('Google Health Tink webhook signature verification', () => {
 	it('accepts an enabled matching Tink P-256 key and exact raw body', async () => {
-		const fixture = await signatureFixture();
+		const fixture = signatureFixture();
 		const rawBody = '{"data":{"version":"1","subscription":"café"}}';
 
-		expect(
-			await verifyGoogleHealthSignature(rawBody, await fixture.sign(rawBody), fixture.keyset)
-		).toBe(true);
+		expect(await verifyGoogleHealthSignature(rawBody, fixture.sign(rawBody), fixture.keyset)).toBe(
+			true
+		);
 	});
 
 	it('rejects changed bodies, wrong key ids, malformed prefixes, disabled keys, and missing headers', async () => {
-		const fixture = await signatureFixture();
+		const fixture = signatureFixture();
 		const rawBody = '{"data":{"version":"1"}}';
-		const signature = await fixture.sign(rawBody);
-		const wrongKeyIdFixture = await signatureFixture(0x0506_0708);
+		const signature = fixture.sign(rawBody);
+		const wrongKeyIdFixture = signatureFixture(0x0506_0708);
 		const disabledKeyset = structuredClone(fixture.keyset);
 		disabledKeyset.key[0].status = 'DISABLED';
 		const malformedPrefix = Uint8Array.from(atob(signature), (character) =>
@@ -36,9 +36,9 @@ describe('Google Health Tink webhook signature verification', () => {
 	});
 
 	it('rejects malformed and non-canonical public coordinates', async () => {
-		const fixture = await signatureFixture();
+		const fixture = signatureFixture();
 		const rawBody = '{}';
-		const signature = await fixture.sign(rawBody);
+		const signature = fixture.sign(rawBody);
 		const malformed = structuredClone(fixture.keyset);
 		malformed.key[0].keyData.value = toBase64(
 			Uint8Array.from([

@@ -1,6 +1,8 @@
+import { timingSafeEqual } from 'node:crypto';
 import { and, asc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import type { Database, Executor } from '../db/types';
 import { googleHealthConnection, googleHealthWebhookDelivery } from '../db/schema';
+import { BodyError, readBounded } from './bounded-body';
 import { queueIncrementalWindow } from './cursors';
 import { sha256Base64Url } from './normalize';
 import { getMetricDefinition } from './registry';
@@ -17,7 +19,6 @@ const PUBLIC_KEYSET_URL =
 	'https://www.gstatic.com/googlehealthapi/webhooks/webhooks_public_keyset.json';
 export const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 export const MAX_WEBHOOK_SIGNATURE_LENGTH = 4096;
-const MAX_WEBHOOK_AUTHORIZATION_BYTES = 4096;
 const WEBHOOK_BODY_TIMEOUT_MS = 5_000;
 const MAX_KEYSET_BYTES = 64 * 1024;
 const KEYSET_TIMEOUT_MS = 5_000;
@@ -43,137 +44,44 @@ export class KeysetUnavailableError extends Error {
 let cachedKeyset: { value: unknown; expiresAt: number } | null = null;
 let keysetRequest: Promise<unknown | null> | null = null;
 
-const textEncoder = new TextEncoder();
-
 /** Constant-time comparison of the received `Authorization` header with the configured value. */
 export function webhookAuthorizationMatches(received: string | null, expected: string): boolean {
 	if (received === null) return false;
-	const actualBytes = textEncoder.encode(received);
-	const expectedBytes = textEncoder.encode(expected);
-	if (
-		actualBytes.byteLength === 0 ||
-		actualBytes.byteLength > MAX_WEBHOOK_AUTHORIZATION_BYTES ||
-		actualBytes.byteLength !== expectedBytes.byteLength
-	) {
-		return false;
-	}
-	let difference = 0;
-	for (let index = 0; index < actualBytes.byteLength; index += 1) {
-		difference |= actualBytes[index] ^ expectedBytes[index];
-	}
-	return difference === 0;
+	const actualBytes = Buffer.from(received);
+	const expectedBytes = Buffer.from(expected);
+	return (
+		actualBytes.byteLength === expectedBytes.byteLength &&
+		timingSafeEqual(actualBytes, expectedBytes)
+	);
 }
 
 /** Reads a request body with a size limit and a total read deadline. */
 export async function readBoundedRawBody(request: Request): Promise<RawBodyResult> {
-	const contentLength = request.headers.get('content-length');
-	if (contentLength !== null) {
-		if (!/^(0|[1-9][0-9]*)$/.test(contentLength)) return { kind: 'invalid' };
-		if (Number(contentLength) > MAX_WEBHOOK_BODY_BYTES) return { kind: 'too_large' };
-	}
-	if (request.body === null) return { kind: 'invalid' };
-	const reader = request.body.getReader();
-	const chunks: Uint8Array[] = [];
-	let total = 0;
-	let complete = false;
-	let timedOut = false;
-	let timeoutId: ReturnType<typeof setTimeout> | undefined;
-	const timeout = new Promise<never>((_resolve, reject) => {
-		timeoutId = setTimeout(() => {
-			timedOut = true;
-			reject(new Error('Google Health webhook body timed out'));
-		}, WEBHOOK_BODY_TIMEOUT_MS);
-	});
+	const { promise: expired, reject } = Promise.withResolvers<never>();
+	const timeout = setTimeout(() => reject(new BodyError('timed_out')), WEBHOOK_BODY_TIMEOUT_MS);
 	try {
-		while (true) {
-			const result = await Promise.race([reader.read(), timeout]);
-			if (result.done) {
-				complete = true;
-				break;
-			}
-			total += result.value.byteLength;
-			if (total > MAX_WEBHOOK_BODY_BYTES) return { kind: 'too_large' };
-			chunks.push(result.value);
-		}
-	} catch {
-		return { kind: timedOut ? 'timed_out' : 'invalid' };
-	} finally {
-		if (timeoutId !== undefined) clearTimeout(timeoutId);
-		if (complete) reader.releaseLock();
-		else void reader.cancel().catch(() => undefined);
-	}
-	const bytes = new Uint8Array(total);
-	let offset = 0;
-	for (const chunk of chunks) {
-		bytes.set(chunk, offset);
-		offset += chunk.byteLength;
-	}
-	try {
+		const bytes = await readBounded(request, MAX_WEBHOOK_BODY_BYTES, expired);
 		return {
 			kind: 'ok',
 			value: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
 		};
-	} catch {
-		return { kind: 'invalid' };
+	} catch (error) {
+		return { kind: error instanceof BodyError ? error.reason : 'invalid' };
+	} finally {
+		clearTimeout(timeout);
 	}
 }
 
 async function fetchPublicKeyset(): Promise<unknown | null> {
-	const controller = new AbortController();
-	let timeoutId: ReturnType<typeof setTimeout> | undefined;
-	const timeout = new Promise<never>((_resolve, reject) => {
-		timeoutId = setTimeout(() => {
-			controller.abort();
-			reject(new Error('Google Health keyset request timed out'));
-		}, KEYSET_TIMEOUT_MS);
-	});
 	try {
-		const response = await Promise.race([
-			fetch(PUBLIC_KEYSET_URL, {
-				method: 'GET',
-				headers: { Accept: 'application/json' },
-				signal: controller.signal
-			}),
-			timeout
-		]);
-		if (!response.ok || response.body === null) return null;
-		const contentLength = response.headers.get('content-length');
-		if (contentLength !== null) {
-			if (!/^(0|[1-9][0-9]*)$/.test(contentLength) || Number(contentLength) > MAX_KEYSET_BYTES) {
-				return null;
-			}
-		}
-		const reader = response.body.getReader();
-		const chunks: Uint8Array[] = [];
-		let total = 0;
-		let complete = false;
-		try {
-			while (true) {
-				const result = await Promise.race([reader.read(), timeout]);
-				if (result.done) {
-					complete = true;
-					break;
-				}
-				total += result.value.byteLength;
-				if (total > MAX_KEYSET_BYTES) return null;
-				chunks.push(result.value);
-			}
-		} finally {
-			if (complete) reader.releaseLock();
-			else void reader.cancel().catch(() => undefined);
-		}
-		const bytes = new Uint8Array(total);
-		let offset = 0;
-		for (const chunk of chunks) {
-			bytes.set(chunk, offset);
-			offset += chunk.byteLength;
-		}
-		const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-		return JSON.parse(text);
+		const response = await fetch(PUBLIC_KEYSET_URL, {
+			headers: { Accept: 'application/json' },
+			signal: AbortSignal.timeout(KEYSET_TIMEOUT_MS)
+		});
+		if (!response.ok) return null;
+		return JSON.parse(new TextDecoder().decode(await readBounded(response, MAX_KEYSET_BYTES)));
 	} catch {
 		return null;
-	} finally {
-		if (timeoutId !== undefined) clearTimeout(timeoutId);
 	}
 }
 
@@ -216,13 +124,6 @@ export async function acceptDelivery(
 	rawBody: string,
 	signature: string
 ): Promise<{ deliveryId: string; created: boolean }> {
-	if (
-		textEncoder.encode(rawBody).byteLength > MAX_WEBHOOK_BODY_BYTES ||
-		signature.length === 0 ||
-		signature.length > MAX_WEBHOOK_SIGNATURE_LENGTH
-	) {
-		throw new Error('invalid Google Health webhook delivery');
-	}
 	const deliveryDigest = sha256Base64Url(`${signature}\n${rawBody}`);
 	const [created] = await db
 		.insert(googleHealthWebhookDelivery)

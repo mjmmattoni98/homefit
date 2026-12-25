@@ -16,28 +16,11 @@ function backToImport(status: 'connected' | 'error'): Response {
 	});
 }
 
-function isSafeCode(code: string): boolean {
-	return (
-		code.length > 0 &&
-		code.length <= 16_384 &&
-		![...code].some((character) => {
-			const characterCode = character.charCodeAt(0);
-			return characterCode <= 31 || characterCode === 127;
-		})
-	);
-}
-
 export const GET: RequestHandler = async ({ url, locals }) => {
 	if (googleHealthConfig === null) return new Response('Not found', { status: 404 });
 	const codes = url.searchParams.getAll('code');
 	const states = url.searchParams.getAll('state');
-	if (
-		locals.user === undefined ||
-		codes.length !== 1 ||
-		states.length !== 1 ||
-		!isSafeCode(codes[0]) ||
-		!/^[A-Za-z0-9_-]{43}$/.test(states[0])
-	) {
+	if (locals.user === undefined || codes.length !== 1 || states.length !== 1) {
 		return backToImport('error');
 	}
 	try {

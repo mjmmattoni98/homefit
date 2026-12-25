@@ -1,15 +1,17 @@
 import { getRequestEvent } from '$app/server';
 import { and, desc, eq, gte, lt, lte, or, sql } from 'drizzle-orm';
+import {
+	HEALTH_CATEGORIES,
+	type HealthCategory,
+	type HealthSummary,
+	type MetricMetadata
+} from '../../google-health/types';
 import type { Database } from '../db/types';
 import { healthDailySummary, healthDataPoint } from '../db/schema';
-import { getMetricDefinition, type MetricAggregation, type MetricRecordKind } from './registry';
-import { HEALTH_CATEGORIES, type HealthCategory } from './types';
+import { addDays, parseCivilDate } from './civil-date';
+import { getMetricDefinition } from './registry';
 
-const MAX_PUBLIC_METRIC_TYPES = 96;
-const MAX_TREND_SUMMARIES = 366;
-const MAX_RECORDS_PAGE_SIZE = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MIN_LOCAL_DATE_EPOCH_MS = -62_135_596_800_000;
 const MAX_DETAIL_PAYLOAD_BYTES = 128 * 1024;
 const MAX_DETAIL_PAYLOAD_DEPTH = 8;
 const MAX_DETAIL_PAYLOAD_FIELDS = 128;
@@ -31,33 +33,12 @@ type SummaryRow = Omit<
 >;
 type PointRow = typeof healthDataPoint.$inferSelect;
 
-export interface MetricMetadata {
-	sourceLabel: 'Google Health';
-	dataType: string;
-	category: HealthCategory;
-	recordKind: MetricRecordKind | null;
-	aggregation: MetricAggregation | null;
-	primaryUnit: string | null;
-}
-
-export interface SummaryView {
-	localDate: string;
-	count: number;
-	latestValue: number | null;
-	latestTimestamp: number | null;
-	sum: number | null;
-	average: number | null;
-	min: number | null;
-	max: number | null;
-	durationSeconds: number | null;
-}
-
 export interface CatalogMetric extends MetricMetadata {
-	latestSummary: SummaryView;
+	latestSummary: HealthSummary;
 }
 
 export interface OverviewMetric extends CatalogMetric {
-	trend: SummaryView[];
+	trend: HealthSummary[];
 }
 
 export interface Overview {
@@ -67,7 +48,7 @@ export interface Overview {
 }
 
 export type MetricTrend =
-	{ kind: 'not_found' } | { kind: 'found'; metric: MetricMetadata; summaries: SummaryView[] };
+	{ kind: 'not_found' } | { kind: 'found'; metric: MetricMetadata; summaries: HealthSummary[] };
 
 type PayloadLeaf = { path: string[]; value: null | boolean | number | string };
 export type SafePayload = { kind: 'fields'; fields: PayloadLeaf[] } | { kind: 'unavailable' };
@@ -107,7 +88,7 @@ export function metricMetadata(dataType: string): MetricMetadata {
 	};
 }
 
-function summaryView(summary: SummaryRow): SummaryView {
+function summaryView(summary: SummaryRow): HealthSummary {
 	return {
 		localDate: summary.localDate,
 		count: summary.count,
@@ -125,41 +106,13 @@ function compareDataTypes(left: string, right: string): number {
 	return left < right ? -1 : left > right ? 1 : 0;
 }
 
-export function assertDataType(dataType: string): void {
-	if (dataType.length > 96 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(dataType)) {
-		throw new Error('Invalid Google Health data type');
-	}
-}
-
-function parseLocalDate(localDate: string): number | null {
-	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(localDate);
-	if (match === null) return null;
-	const year = Number(match[1]);
-	const month = Number(match[2]);
-	const day = Number(match[3]);
-	const date = new Date(0);
-	date.setUTCHours(0, 0, 0, 0);
-	date.setUTCFullYear(year, month - 1, day);
-	if (
-		year < 1 ||
-		year > 9999 ||
-		date.getUTCFullYear() !== year ||
-		date.getUTCMonth() !== month - 1 ||
-		date.getUTCDate() !== day
-	) {
-		return null;
-	}
-	return date.getTime();
-}
-
-function formatLocalDate(epochMs: number): string {
-	return new Date(epochMs).toISOString().slice(0, 10);
-}
-
 function assertDateRange(fromDate: string, toDate: string): void {
-	const from = parseLocalDate(fromDate);
-	const to = parseLocalDate(toDate);
-	if (from === null || to === null || from > to || (to - from) / DAY_MS + 1 > 366) {
+	if (
+		parseCivilDate(fromDate) === null ||
+		parseCivilDate(toDate) === null ||
+		fromDate > toDate ||
+		(Date.parse(toDate) - Date.parse(fromDate)) / DAY_MS >= 366
+	) {
 		throw new Error('Invalid Google Health date range');
 	}
 }
@@ -213,13 +166,7 @@ function flattenPayloadValue(
 
 /** Flattens a stored Google payload into inert leaf values, or refuses overly complex ones. */
 export function safePayload(payload: unknown): SafePayload {
-	let serialized: string;
-	try {
-		serialized = JSON.stringify(payload);
-	} catch {
-		return { kind: 'unavailable' };
-	}
-	if (serialized === undefined || !utf8BytesAtMost(serialized, MAX_DETAIL_PAYLOAD_BYTES)) {
+	if (!utf8BytesAtMost(JSON.stringify(payload), MAX_DETAIL_PAYLOAD_BYTES)) {
 		return { kind: 'unavailable' };
 	}
 	const state: { nodes: number; fields: PayloadLeaf[] } = { nodes: 0, fields: [] };
@@ -304,11 +251,7 @@ async function latestSummaries(db: Database, userId: string): Promise<SummaryRow
 			data_type, local_date::text as local_date, count, latest_value, latest_timestamp,
 			sum, average, min, max, duration_seconds
 		from latest
-		limit ${MAX_PUBLIC_METRIC_TYPES + 1}
 	`)) as { rows: RawSummaryRow[] };
-	if (result.rows.length > MAX_PUBLIC_METRIC_TYPES) {
-		throw new Error('Too many imported Google Health metric types');
-	}
 	return result.rows.toReversed().map((row) => ({
 		dataType: row.data_type,
 		localDate: row.local_date,
@@ -405,9 +348,6 @@ export async function listMetrics(
  * than today so that stale imports still render a meaningful trend.
  */
 export async function getOverview(db: Database, userId: string, days: number): Promise<Overview> {
-	if (!Number.isSafeInteger(days) || days < 1 || days > 365) {
-		throw new Error('Invalid Google Health overview range');
-	}
 	const latest = await cachedLatestSummaries(db, userId);
 	if (latest.length === 0) {
 		return { metrics: [], recentActivity: [] };
@@ -416,11 +356,7 @@ export async function getOverview(db: Database, userId: string, days: number): P
 		(newest, summary) => (summary.localDate > newest ? summary.localDate : newest),
 		latest[0].localDate
 	);
-	const anchorEpoch = parseLocalDate(anchorDate);
-	if (anchorEpoch === null) throw new Error('Invalid stored Google Health summary date');
-	const fromDate = formatLocalDate(
-		Math.max(MIN_LOCAL_DATE_EPOCH_MS, anchorEpoch - (days - 1) * DAY_MS)
-	);
+	const fromDate = addDays(anchorDate, 1 - days);
 	const selected = latest
 		.toSorted((left, right) => {
 			const leftPriority = OVERVIEW_PRIORITY.get(left.dataType) ?? Number.POSITIVE_INFINITY;
@@ -447,7 +383,7 @@ async function summariesBetween(
 	fromDate: string,
 	toDate: string
 ): Promise<SummaryRow[]> {
-	const rows = await db
+	return await db
 		.select()
 		.from(healthDailySummary)
 		.where(
@@ -458,12 +394,7 @@ async function summariesBetween(
 				lte(healthDailySummary.localDate, toDate)
 			)
 		)
-		.orderBy(healthDailySummary.localDate)
-		.limit(MAX_TREND_SUMMARIES + 1);
-	if (rows.length > MAX_TREND_SUMMARIES) {
-		throw new Error('Too many Google Health summaries in range');
-	}
-	return rows;
+		.orderBy(healthDailySummary.localDate);
 }
 
 export async function getMetricTrend(
@@ -471,7 +402,6 @@ export async function getMetricTrend(
 	userId: string,
 	args: { dataType: string; fromDate: string; toDate: string }
 ): Promise<MetricTrend> {
-	assertDataType(args.dataType);
 	assertDateRange(args.fromDate, args.toDate);
 	const [latest] = await db
 		.select({ localDate: healthDailySummary.localDate })
@@ -495,10 +425,6 @@ export async function listMetricRecords(
 	userId: string,
 	args: { dataType: string; limit: number; after: RecordsCursor | null }
 ): Promise<RecordsPage> {
-	assertDataType(args.dataType);
-	if (!Number.isSafeInteger(args.limit) || args.limit < 1 || args.limit > MAX_RECORDS_PAGE_SIZE) {
-		throw new Error('Invalid Google Health page size');
-	}
 	const after = args.after;
 	const rows = await db
 		.select()

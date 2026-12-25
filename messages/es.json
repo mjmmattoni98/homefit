@@ -115,7 +115,6 @@
 	"google_health_feedback_disconnected": "Google Health desconectado. Los datos importados se han conservado.",
 	"google_health_feedback_deleting": "Se ha iniciado la eliminación de datos de Google Health.",
 	"google_health_action_error": "No se pudo completar la acción de Google Health. Inténtalo de nuevo.",
-	"google_health_unknown_metric": "Otra métrica",
 	"google_health_category_activity": "Actividad",
 	"google_health_category_body_measurements": "Medidas corporales",
 	"google_health_category_vitals": "Constantes vitales",

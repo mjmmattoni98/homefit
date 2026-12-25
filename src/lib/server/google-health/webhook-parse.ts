@@ -1,13 +1,14 @@
+import { addDays, isCivilDate } from './civil-date';
+import { mergeWindows, type SyncWindow } from './cursors';
 import { canonicalPhysicalCoverageKey } from './normalize';
-import { getMetricDefinition, type MetricDefinition } from './registry';
+import { getMetricDefinition, type MetricDefinition, type MetricFilterStrategy } from './registry';
+import { isPlainObject, type PlainObject } from './types';
 
 const MAX_BATCH_SIZE = 99;
 const MAX_INTERVALS_PER_NOTIFICATION = 16;
-const MAX_TOTAL_INTERVALS = 256;
 const MAX_SUBSCRIPTION_NAME_LENGTH = 512;
 const MAX_RECORD_ID_LENGTH = 1024;
 
-type PlainObject = Record<string, unknown>;
 export type NormalizedNotification = {
 	healthUserId: string;
 	dataType: string;
@@ -17,13 +18,9 @@ export type NormalizedNotification = {
 	recordId?: string;
 };
 type ParsedInterval = {
-	physical?: { start: string; end: string };
-	civil?: { start: string; end: string };
+	physical?: SyncWindow;
+	civil?: SyncWindow;
 };
-
-function isPlainObject(value: unknown): value is PlainObject {
-	return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function hasExactKeys(
 	value: PlainObject,
@@ -51,24 +48,6 @@ function boundedString(value: unknown, maximumLength: number): string | null {
 	return value;
 }
 
-function isValidDate(year: number, month: number, day: number): boolean {
-	if (
-		!Number.isInteger(year) ||
-		!Number.isInteger(month) ||
-		!Number.isInteger(day) ||
-		year < 1 ||
-		year > 9999
-	) {
-		return false;
-	}
-	const date = new Date(0);
-	date.setUTCHours(0, 0, 0, 0);
-	date.setUTCFullYear(year, month - 1, day);
-	return (
-		date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-	);
-}
-
 function dateString(year: number, month: number, day: number): string {
 	return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
@@ -81,7 +60,7 @@ function parseStructuredCivilDateTime(value: unknown): string | null {
 		typeof date.year !== 'number' ||
 		typeof date.month !== 'number' ||
 		typeof date.day !== 'number' ||
-		!isValidDate(date.year, date.month, date.day)
+		!isCivilDate(date.year, date.month, date.day)
 	) {
 		return null;
 	}
@@ -127,7 +106,7 @@ function parseCivilIso(value: unknown): string | null {
 	const year = Number(match[1]);
 	const month = Number(match[2]);
 	const day = Number(match[3]);
-	if (!isValidDate(year, month, day)) return null;
+	if (!isCivilDate(year, month, day)) return null;
 	if (match[4] === undefined) return dateString(year, month, day);
 	const hours = Number(match[4]);
 	const minutes = Number(match[5]);
@@ -136,7 +115,7 @@ function parseCivilIso(value: unknown): string | null {
 	return `${dateString(year, month, day)}T${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${(match[7] ?? '').padEnd(9, '0')}`;
 }
 
-function parsePhysicalInterval(value: unknown): { start: string; end: string } | null {
+function parsePhysicalInterval(value: unknown): SyncWindow | null {
 	if (!isPlainObject(value) || !hasExactKeys(value, ['startTime', 'endTime'])) return null;
 	if (typeof value.startTime !== 'string' || typeof value.endTime !== 'string') return null;
 	const start = canonicalPhysicalCoverageKey(value.startTime);
@@ -144,14 +123,14 @@ function parsePhysicalInterval(value: unknown): { start: string; end: string } |
 	return start !== undefined && end !== undefined && start < end ? { start, end } : null;
 }
 
-function parseCivilInterval(value: unknown): { start: string; end: string } | null {
+function parseCivilInterval(value: unknown): SyncWindow | null {
 	if (!isPlainObject(value) || !hasExactKeys(value, ['startTime', 'endTime'])) return null;
 	const start = parseCivilIso(value.startTime);
 	const end = parseCivilIso(value.endTime);
 	return start !== null && end !== null && start < end ? { start, end } : null;
 }
 
-function parseStructuredCivilInterval(value: unknown): { start: string; end: string } | null {
+function parseStructuredCivilInterval(value: unknown): SyncWindow | null {
 	if (!isPlainObject(value) || !hasExactKeys(value, ['startDateTime', 'endDateTime'])) return null;
 	const start = parseStructuredCivilDateTime(value.startDateTime);
 	const end = parseStructuredCivilDateTime(value.endDateTime);
@@ -208,12 +187,6 @@ function parseInterval(value: unknown): ParsedInterval | null {
 	};
 }
 
-function addDays(value: string, days: number): string {
-	const date = new Date(`${value}T00:00:00Z`);
-	date.setUTCDate(date.getUTCDate() + days);
-	return date.toISOString().slice(0, 10);
-}
-
 function isMidnightCivil(value: string): boolean {
 	return value.length === 10 || value.endsWith('T00:00:00.000000000');
 }
@@ -233,69 +206,39 @@ function addNanosecond(value: string): string | null {
 	return `${instant.toISOString().slice(0, 19)}.000000000${physical ? 'Z' : ''}`;
 }
 
-function widenEndForSelector(
-	strategy: MetricDefinition['filterStrategies']['physical'],
-	end: string
-): string | null {
-	if (strategy?.selector !== 'end' || strategy.comparison !== 'closedOpen') return end;
-	return addNanosecond(end);
+/** An exclusive end filter would miss a record ending exactly when the window does. */
+function widenEnd(strategy: MetricFilterStrategy, { start, end }: SyncWindow): SyncWindow | null {
+	if (strategy.selector !== 'end' || strategy.comparison !== 'closedOpen') return { start, end };
+	const widened = addNanosecond(end);
+	return widened === null ? null : { start, end: widened };
 }
 
 function selectWindow(
 	definition: MetricDefinition,
 	intervals: readonly ParsedInterval[]
-): { start: string; end: string } | null {
-	const needsDailyDates =
-		definition.recordKind === 'daily' || definition.readMode === 'dailyRollUp';
-	if (needsDailyDates || definition.filterStrategies.physical === undefined) {
-		if (
-			definition.filterStrategies.civil === undefined ||
-			intervals.some((item) => item.civil === undefined)
-		) {
-			return null;
-		}
-		const starts = intervals.map((item) => item.civil?.start ?? '');
-		const ends = intervals.map((item) => item.civil?.end ?? '');
-		const start = starts.reduce((left, right) => (left < right ? left : right));
-		const end = ends.reduce((left, right) => (left > right ? left : right));
-		if (!needsDailyDates) {
-			const widenedEnd = widenEndForSelector(definition.filterStrategies.civil, end);
-			return start.length > 10 && widenedEnd !== null && widenedEnd.length > 10
-				? { start, end: widenedEnd }
-				: null;
-		}
+): SyncWindow | null {
+	const { physical: physicalFilter, civil: civilFilter } = definition.filterStrategies;
+	const physical = intervals.flatMap((item) => item.physical ?? []);
+	const civil = intervals.flatMap((item) => item.civil ?? []);
+	const allCivil = civil.length === intervals.length;
+	if (definition.recordKind === 'daily' || definition.readMode === 'dailyRollUp') {
+		if (civilFilter === undefined || !allCivil) return null;
+		const { start, end } = civil.reduce(mergeWindows);
 		const startDate = start.slice(0, 10);
 		const endDate = isMidnightCivil(end) ? end.slice(0, 10) : addDays(end.slice(0, 10), 1);
 		return { start: startDate, end: endDate <= startDate ? addDays(startDate, 1) : endDate };
 	}
-	if (intervals.every((item) => item.physical !== undefined)) {
-		const starts = intervals.map((item) => item.physical?.start ?? '');
-		const ends = intervals.map((item) => item.physical?.end ?? '');
-		const end = ends.reduce((left, right) => (left > right ? left : right));
-		const widenedEnd = widenEndForSelector(definition.filterStrategies.physical, end);
-		return widenedEnd === null
-			? null
-			: {
-					start: starts.reduce((left, right) => (left < right ? left : right)),
-					end: widenedEnd
-				};
+	if (physicalFilter !== undefined && physical.length === intervals.length) {
+		return widenEnd(physicalFilter, physical.reduce(mergeWindows));
 	}
-	if (
-		definition.filterStrategies.civil !== undefined &&
-		intervals.every((item) => item.civil !== undefined)
-	) {
-		const starts = intervals.map((item) => item.civil?.start ?? '');
-		const ends = intervals.map((item) => item.civil?.end ?? '');
-		const end = ends.reduce((left, right) => (left > right ? left : right));
-		const widenedEnd = widenEndForSelector(definition.filterStrategies.civil, end);
-		return widenedEnd === null
-			? null
-			: {
-					start: starts.reduce((left, right) => (left < right ? left : right)),
-					end: widenedEnd
-				};
+	if (civilFilter === undefined || !allCivil) return null;
+	const window = widenEnd(civilFilter, civil.reduce(mergeWindows));
+	// Records read by civil time alone need a time of day, not just a date.
+	const needsTime = physicalFilter === undefined;
+	if (needsTime && window !== null && (window.start.length === 10 || window.end.length === 10)) {
+		return null;
 	}
-	return null;
+	return window;
 }
 
 function parseNotification(value: unknown): NormalizedNotification | null {
@@ -356,14 +299,9 @@ export function parseNotifications(value: unknown): NormalizedNotification[] | n
 	const batch = Array.isArray(value) ? value : [value];
 	if (batch.length === 0 || batch.length > MAX_BATCH_SIZE) return null;
 	const notifications: NormalizedNotification[] = [];
-	let totalIntervals = 0;
 	for (const item of batch) {
 		const parsed = parseNotification(item);
 		if (parsed === null) return null;
-		const data = isPlainObject(item) && isPlainObject(item.data) ? item.data : null;
-		if (data === null || !Array.isArray(data.intervals)) return null;
-		totalIntervals += data.intervals.length;
-		if (totalIntervals > MAX_TOTAL_INTERVALS) return null;
 		notifications.push(parsed);
 	}
 	return notifications;

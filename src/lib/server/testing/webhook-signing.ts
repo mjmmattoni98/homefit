@@ -1,15 +1,9 @@
+import { generateKeyPairSync, sign as signBytes } from 'node:crypto';
+
 const TYPE_URL = 'type.googleapis.com/google.crypto.tink.EcdsaPublicKey';
 
-function fromBase64Url(value: string): Uint8Array {
-	const padding = '='.repeat((4 - (value.length % 4)) % 4);
-	const binary = atob(value.replaceAll('-', '+').replaceAll('_', '/') + padding);
-	return Uint8Array.from(binary, (character) => character.charCodeAt(0));
-}
-
 export function toBase64(value: Uint8Array): string {
-	let binary = '';
-	for (const byte of value) binary += String.fromCharCode(byte);
-	return btoa(binary);
+	return Buffer.from(value).toString('base64');
 }
 
 function encodeVarint(value: number): number[] {
@@ -27,45 +21,14 @@ export function protobufBytesField(field: number, value: Uint8Array): number[] {
 	return [...encodeVarint((field << 3) | 2), ...encodeVarint(value.byteLength), ...value];
 }
 
-function trimInteger(value: Uint8Array): Uint8Array {
-	let first = 0;
-	while (first < value.byteLength - 1 && value[first] === 0) first += 1;
-	const trimmed = value.slice(first);
-	if ((trimmed[0] & 0x80) === 0) return trimmed;
-	return Uint8Array.from([0, ...trimmed]);
-}
-
-function p1363ToDer(signature: Uint8Array): Uint8Array {
-	const r = trimInteger(signature.slice(0, 32));
-	const s = trimInteger(signature.slice(32));
-	return Uint8Array.from([
-		0x30,
-		2 + r.byteLength + 2 + s.byteLength,
-		0x02,
-		r.byteLength,
-		...r,
-		0x02,
-		s.byteLength,
-		...s
-	]);
-}
-
 /** A Tink-format P-256 keyset like Google's, with a matching signer for webhook bodies. */
-export async function signatureFixture(keyId = 0x0102_0304) {
-	const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
-		'sign',
-		'verify'
-	]);
-	if (!('privateKey' in keys)) throw new Error('Expected an ECDSA key pair');
-	const jwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
-	if (typeof jwk.x !== 'string' || typeof jwk.y !== 'string') {
-		throw new Error('Expected P-256 coordinates');
-	}
-	const x = fromBase64Url(jwk.x);
-	const y = fromBase64Url(jwk.y);
+export function signatureFixture(keyId = 0x0102_0304) {
+	const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+	const jwk = publicKey.export({ format: 'jwk' });
+	const coordinate = (value: string) => Uint8Array.from([0, ...Buffer.from(value, 'base64url')]);
 	const publicKeyProto = Uint8Array.from([
-		...protobufBytesField(3, Uint8Array.from([0, ...x])),
-		...protobufBytesField(4, Uint8Array.from([0, ...y]))
+		...protobufBytesField(3, coordinate(jwk.x!)),
+		...protobufBytesField(4, coordinate(jwk.y!))
 	]);
 	const keyset = {
 		primaryKeyId: keyId,
@@ -83,19 +46,12 @@ export async function signatureFixture(keyId = 0x0102_0304) {
 		]
 	};
 
-	async function sign(rawBody: string): Promise<string> {
-		const p1363 = new Uint8Array(
-			await crypto.subtle.sign(
-				{ name: 'ECDSA', hash: 'SHA-256' },
-				keys.privateKey,
-				new TextEncoder().encode(rawBody)
-			)
-		);
-		const der = p1363ToDer(p1363);
-		const prefix = new Uint8Array(5);
+	function sign(rawBody: string): string {
+		const prefix = Buffer.alloc(5);
 		prefix[0] = 1;
-		new DataView(prefix.buffer).setUint32(1, keyId, false);
-		return toBase64(Uint8Array.from([...prefix, ...der]));
+		prefix.writeUInt32BE(keyId, 1);
+		const der = signBytes('sha256', Buffer.from(rawBody), { key: privateKey, dsaEncoding: 'der' });
+		return toBase64(Buffer.concat([prefix, der]));
 	}
 
 	return { keyset, sign };

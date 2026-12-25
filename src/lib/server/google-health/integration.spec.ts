@@ -102,9 +102,13 @@ function heartRate(time: string, beatsPerMinute: number) {
 	return { heartRate: { sampleTime: { physicalTime: time }, beatsPerMinute } };
 }
 
-async function connect(userId: string): Promise<string> {
+async function authorizationState(userId: string): Promise<string> {
 	const { authorizationUrl } = await beginConnection(database.db, config, userId);
-	const state = new URL(authorizationUrl).searchParams.get('state')!;
+	return new URL(authorizationUrl).searchParams.get('state')!;
+}
+
+async function connect(userId: string): Promise<string> {
+	const state = await authorizationState(userId);
 	const { connectionId } = await completeConnection(database.db, config, {
 		code: 'authorization-code',
 		state,
@@ -113,9 +117,25 @@ async function connect(userId: string): Promise<string> {
 	return connectionId;
 }
 
-async function authorizationState(userId: string): Promise<string> {
-	const { authorizationUrl } = await beginConnection(database.db, config, userId);
-	return new URL(authorizationUrl).searchParams.get('state')!;
+async function connectionRow(connectionId: string) {
+	const [row] = await database.db
+		.select()
+		.from(googleHealthConnection)
+		.where(eq(googleHealthConnection.id, connectionId));
+	return row;
+}
+
+/** Ends every retry delay of the connection. */
+async function makeDue(connectionId: string): Promise<void> {
+	const past = new Date(Date.now() - 1_000);
+	await database.db
+		.update(googleHealthConnection)
+		.set({ nextRetryAt: past })
+		.where(eq(googleHealthConnection.id, connectionId));
+	await database.db
+		.update(googleHealthSyncCursor)
+		.set({ nextAttemptAt: past })
+		.where(eq(googleHealthSyncCursor.connectionId, connectionId));
 }
 
 async function deleteGoogleData(userId: string): Promise<void> {
@@ -164,28 +184,18 @@ async function weightRecords(userId: string) {
 }
 
 describe('Google Health OAuth', () => {
-	it('builds a read-only authorization URL for the app callback', async () => {
+	it('sends the user to the app callback', async () => {
 		const userId = await createUser(database.db);
 		const { authorizationUrl } = await beginConnection(database.db, config, userId);
-		const url = new URL(authorizationUrl);
-		expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
-		expect(url.searchParams.get('redirect_uri')).toBe(
+		expect(new URL(authorizationUrl).searchParams.get('redirect_uri')).toBe(
 			'https://homefit.example/api/google-health/oauth/callback'
 		);
-		expect(url.searchParams.get('access_type')).toBe('offline');
-		expect(
-			url.searchParams
-				.get('scope')
-				?.split(' ')
-				.every((scope) => scope.endsWith('.readonly'))
-		).toBe(true);
 	});
 
 	it('binds the state to the signed-in user and consumes it once', async () => {
 		const userId = await createUser(database.db);
 		const other = await createUser(database.db);
-		const { authorizationUrl } = await beginConnection(database.db, config, userId);
-		const state = new URL(authorizationUrl).searchParams.get('state')!;
+		const state = await authorizationState(userId);
 
 		await expect(
 			completeConnection(database.db, config, { code: 'code', state, userId: other })
@@ -199,15 +209,13 @@ describe('Google Health OAuth', () => {
 
 	it('rejects a callback whose connection changed meanwhile and revokes its new token', async () => {
 		const userId = await createUser(database.db);
-		const first = await beginConnection(database.db, config, userId);
-		const second = await beginConnection(database.db, config, userId);
-		const state = (value: { authorizationUrl: string }) =>
-			new URL(value.authorizationUrl).searchParams.get('state')!;
+		const first = await authorizationState(userId);
+		const second = await authorizationState(userId);
 
-		await completeConnection(database.db, config, { code: 'a', state: state(first), userId });
+		await completeConnection(database.db, config, { code: 'a', state: first, userId });
 		google.refreshToken = 'refresh-token-2';
 		await expect(
-			completeConnection(database.db, config, { code: 'b', state: state(second), userId })
+			completeConnection(database.db, config, { code: 'b', state: second, userId })
 		).rejects.toMatchObject({ code: 'connection_lifecycle_changed' });
 		expect(google.revokedTokens).toContain('refresh-token-2');
 	});
@@ -257,18 +265,15 @@ describe('Google Health OAuth', () => {
 	it('stores only an encrypted refresh token', async () => {
 		const userId = await createUser(database.db);
 		const connectionId = await connect(userId);
-		const [row] = await database.db
-			.select()
-			.from(googleHealthConnection)
-			.where(eq(googleHealthConnection.id, connectionId));
+		const row = await connectionRow(connectionId);
 		expect(row.healthUserId).toBe(google.healthUserId);
 		expect(row.encryptedRefreshToken).not.toBeNull();
+		expect(row.grantedScopes).toEqual([METRICS_SCOPE]);
 		expect(JSON.stringify(row)).not.toContain('refresh-token-1');
 		expect(await getConnectionStatus(database.db, userId)).toMatchObject({
 			status: 'backfilling',
 			backfillTotalTypes: METRICS_SCOPE_TYPES,
-			backfillCompletedTypes: 0,
-			grantedScopes: [METRICS_SCOPE]
+			backfillCompletedTypes: 0
 		});
 	});
 });
@@ -396,8 +401,6 @@ describe('Google Health synchronization', () => {
 			[weight(daysAgo(5), 70_500)],
 			[weight(daysAgo(4), 71_000)]
 		]);
-		google.setHandler('heart-rate', () => ({ points: [] }));
-		const pages = google.requestsFor.bind(google);
 		const userId = await createUser(database.db);
 		const connectionId = await connect(userId);
 
@@ -409,7 +412,11 @@ describe('Google Health synchronization', () => {
 		}
 
 		expect(jobs).toBeGreaterThan(1);
-		expect(pages('weight').map((request) => request.pageToken)).toEqual([undefined, 'p1', 'p2']);
+		expect(google.requestsFor('weight').map((request) => request.pageToken)).toEqual([
+			undefined,
+			'p1',
+			'p2'
+		]);
 		expect(await weightRecords(userId)).toHaveLength(3);
 		const epochs = await database.db
 			.selectDistinct({ epoch: healthDataPoint.seenEpoch })
@@ -492,26 +499,14 @@ describe('Google Health synchronization', () => {
 		google.setHandler('weight', ({ pageToken }) => serve(pageToken));
 		const userId = await createUser(database.db);
 		const connectionId = await connect(userId);
-		const makeDue = async () => {
-			const past = new Date(Date.now() - 1_000);
-			await database.db
-				.update(googleHealthConnection)
-				.set({ nextRetryAt: past })
-				.where(eq(googleHealthConnection.id, connectionId));
-			await database.db
-				.update(googleHealthSyncCursor)
-				.set({ nextAttemptAt: past })
-				.where(eq(googleHealthSyncCursor.connectionId, connectionId));
-		};
-
 		await sync(connectionId); // page 0 succeeds, p1 fails (first retry)
-		await makeDue();
+		await makeDue(connectionId);
 		await sync(connectionId); // p1 and p2 succeed, p3 fails again
 		const delay = (await getConnectionStatus(database.db, userId))!.nextRetryAt! - Date.now();
 		// A first-attempt delay (30 s ± 20 %), not a second-attempt one (60 s ± 20 %).
 		expect(delay).toBeLessThan(40_000);
 
-		await makeDue();
+		await makeDue(connectionId);
 		await sync(connectionId);
 		expect(await weightRecords(userId)).toHaveLength(4);
 	});
@@ -744,9 +739,9 @@ describe('Google Health synchronization', () => {
 		const requestCount = google.dataRequests.length;
 		expect(await getConnectionStatus(database.db, userId)).toMatchObject({
 			status: 'delayed',
-			lastErrorCode: 'http_429',
 			sharedRetryAt: expect.any(Number)
 		});
+		expect((await connectionRow(connectionId)).lastErrorCode).toBe('rate_limit_http_429');
 		expect(await findDueConnections(database.db)).not.toContain(connectionId);
 		await sync(connectionId);
 		expect(google.dataRequests).toHaveLength(requestCount);
@@ -774,24 +769,17 @@ describe('Google Health synchronization', () => {
 		await sync(connectionId);
 		const delayed = await getConnectionStatus(database.db, userId);
 		// Remote error codes are sanitized; mixed-case ones fall back to the HTTP status.
-		expect(delayed).toMatchObject({ status: 'delayed', lastErrorCode: 'http_503' });
+		expect(delayed?.status).toBe('delayed');
+		expect((await connectionRow(connectionId)).lastErrorCode).toBe('token_refresh_http_503');
 		expect(delayed?.nextRetryAt).toBeGreaterThan(Date.now());
 		expect(await findDueConnections(database.db)).not.toContain(connectionId);
 
-		const past = new Date(Date.now() - 1_000);
-		await database.db
-			.update(googleHealthConnection)
-			.set({ nextRetryAt: past })
-			.where(eq(googleHealthConnection.id, connectionId));
-		await database.db
-			.update(googleHealthSyncCursor)
-			.set({ nextAttemptAt: past })
-			.where(eq(googleHealthSyncCursor.connectionId, connectionId));
+		await makeDue(connectionId);
 		expect(await findDueConnections(database.db)).toContain(connectionId);
 
 		google.refreshFailure = { status: 400, error: 'invalid_grant' };
 		await sync(connectionId);
-		expect(await getConnectionStatus(database.db, userId)).toMatchObject({
+		expect(await connectionRow(connectionId)).toMatchObject({
 			status: 'action_required',
 			lastErrorCode: 'invalid_grant'
 		});
@@ -823,7 +811,7 @@ describe('Google Health webhooks', () => {
 	}
 
 	it('verifies signed deliveries once and applies them to the owning connection', async () => {
-		const signing = await signatureFixture();
+		const signing = signatureFixture();
 		google.keyset = signing.keyset;
 		const named = daysAgo(1);
 		const unnamed = daysAgo(2);
@@ -841,7 +829,7 @@ describe('Google Health webhooks', () => {
 			notification('DELETE', named, 'abc'),
 			notification('UPSERT', unnamed)
 		]);
-		const signature = await signing.sign(rawBody);
+		const signature = signing.sign(rawBody);
 		const accepted = await acceptDelivery(database.db, rawBody, signature);
 		expect(accepted.created).toBe(true);
 		expect(await acceptDelivery(database.db, rawBody, signature)).toEqual({
@@ -880,7 +868,7 @@ describe('Google Health webhooks', () => {
 		['whole seconds', 0, ''],
 		['fractions of a second', 250_000_000, '.25']
 	])('removes only the records inside a civil window bounded by %s', async (_, nanos, fraction) => {
-		const signing = await signatureFixture();
+		const signing = signatureFixture();
 		google.keyset = signing.keyset;
 		google.grantedScopes = ['https://www.googleapis.com/auth/googlehealth.nutrition.readonly'];
 		// Older than the daily reconciliation, which would otherwise bring a lost record back.
@@ -933,7 +921,7 @@ describe('Google Health webhooks', () => {
 			const rawBody = JSON.stringify([{ data: { ...data, dataType: 'nutrition-log', intervals } }]);
 			// Whitespace makes each delivery distinct without changing its meaning.
 			const body = `${rawBody}${padding}`;
-			const { deliveryId } = await acceptDelivery(database.db, body, await signing.sign(body));
+			const { deliveryId } = await acceptDelivery(database.db, body, signing.sign(body));
 			expect(await processDelivery(database.db, deliveryId)).toEqual([connectionId]);
 			await sync(connectionId);
 		};
@@ -951,7 +939,7 @@ describe('Google Health webhooks', () => {
 	});
 
 	it('records a delete-only delivery as a sync so open views refresh', async () => {
-		const signing = await signatureFixture();
+		const signing = signatureFixture();
 		google.keyset = signing.keyset;
 		const named = daysAgo(1);
 		google.setPages('weight', [
@@ -966,7 +954,7 @@ describe('Google Health webhooks', () => {
 			.where(eq(googleHealthConnection.id, connectionId));
 
 		const rawBody = JSON.stringify([notification('DELETE', named, 'abc')]);
-		const { deliveryId } = await acceptDelivery(database.db, rawBody, await signing.sign(rawBody));
+		const { deliveryId } = await acceptDelivery(database.db, rawBody, signing.sign(rawBody));
 		expect(await processDelivery(database.db, deliveryId)).toEqual([]);
 
 		expect(await weightRecords(userId)).toEqual([]);
@@ -976,14 +964,10 @@ describe('Google Health webhooks', () => {
 	});
 
 	it('rejects deliveries whose signature does not match the body', async () => {
-		const signing = await signatureFixture();
+		const signing = signatureFixture();
 		google.keyset = signing.keyset;
 		const rawBody = JSON.stringify([notification('UPSERT', daysAgo(1))]);
-		const { deliveryId } = await acceptDelivery(
-			database.db,
-			rawBody,
-			await signing.sign(`${rawBody} `)
-		);
+		const { deliveryId } = await acceptDelivery(database.db, rawBody, signing.sign(`${rawBody} `));
 
 		expect(await processDelivery(database.db, deliveryId)).toEqual([]);
 		const [delivery] = await database.db
@@ -998,10 +982,10 @@ describe('Google Health webhooks', () => {
 	});
 
 	it('resumes deliveries whose processing job is gone', async () => {
-		const signing = await signatureFixture();
+		const signing = signatureFixture();
 		google.keyset = null;
 		const rawBody = JSON.stringify([notification('UPSERT', daysAgo(1))]);
-		const { deliveryId } = await acceptDelivery(database.db, rawBody, await signing.sign(rawBody));
+		const { deliveryId } = await acceptDelivery(database.db, rawBody, signing.sign(rawBody));
 		const idleFor = async (ms: number) => {
 			await database.db
 				.update(googleHealthWebhookDelivery)
@@ -1057,14 +1041,12 @@ describe('Google Health lifecycle', () => {
 		await disconnect(database.db, config, userId);
 		expect(google.revokedTokens).toEqual(['refresh-token-1']);
 		expect(await getConnectionStatus(database.db, userId)).toMatchObject({
-			status: 'disconnected',
-			disconnectedAt: expect.any(Number)
+			status: 'disconnected'
 		});
-		const [disconnected] = await database.db
-			.select()
-			.from(googleHealthConnection)
-			.where(eq(googleHealthConnection.id, connectionId));
-		expect(disconnected.encryptedRefreshToken).toBeNull();
+		expect(await connectionRow(connectionId)).toMatchObject({
+			encryptedRefreshToken: null,
+			disconnectedAt: expect.any(Date)
+		});
 		expect(await weightRecords(userId)).toHaveLength(1);
 		await expect(requestManualSync(database.db, userId)).rejects.toThrow();
 

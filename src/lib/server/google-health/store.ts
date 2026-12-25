@@ -1,10 +1,11 @@
 import { and, eq, getTableColumns, gte, inArray, lt, sql } from 'drizzle-orm';
+import type { HealthCategory } from '../../google-health/types';
 import type { Executor } from '../db/types';
 import { googleHealthRecordTombstone, healthDailySummary, healthDataPoint } from '../db/schema';
 import { canonicalJson, sha256Base64Url } from './normalize';
 import { getMetricDefinition } from './registry';
 import { googleSleepDurations } from './sleep-durations';
-import type { HealthCategory, NormalizedHealthPoint } from './types';
+import type { NormalizedHealthPoint } from './types';
 
 // node-postgres allows 65 535 bind parameters per statement; a point uses 32 of them.
 const WRITE_CHUNK_SIZE = 500;
@@ -87,7 +88,6 @@ function toRow(owner: PointOwner, point: NormalizedHealthPoint, seenEpoch: numbe
 export async function applyPoints(
 	tx: Executor,
 	owner: PointOwner,
-	dataType: string,
 	points: readonly NormalizedHealthPoint[],
 	seenEpoch: number
 ): Promise<ApplyPointsResult> {
@@ -97,13 +97,8 @@ export async function applyPoints(
 		skipped: 0,
 		affectedDates: new Set()
 	};
-	const definition = getMetricDefinition(dataType);
-	if (definition === null) throw new Error('unsupported Google Health data type');
 	const byKey = new Map<string, NormalizedHealthPoint>();
 	for (const point of points) {
-		if (point.dataType !== dataType || point.category !== definition.category) {
-			throw new Error('Google Health point does not match its data type');
-		}
 		if (byKey.has(point.recordKey)) result.skipped += 1;
 		byKey.set(point.recordKey, point);
 	}
@@ -145,8 +140,6 @@ export async function applyPoints(
 			.select({
 				id: healthDataPoint.id,
 				recordKey: healthDataPoint.recordKey,
-				connectionId: healthDataPoint.connectionId,
-				dataType: healthDataPoint.dataType,
 				localDate: healthDataPoint.localDate,
 				payloadDigest: healthDataPoint.payloadDigest,
 				seenEpoch: healthDataPoint.seenEpoch
@@ -170,9 +163,6 @@ export async function applyPoints(
 				result.inserted += 1;
 				result.affectedDates.add(point.localDate);
 				continue;
-			}
-			if (current.connectionId !== owner.connectionId || current.dataType !== dataType) {
-				throw new Error('Google Health record key ownership conflict');
 			}
 			if (current.seenEpoch > seenEpoch) {
 				result.skipped += 1;

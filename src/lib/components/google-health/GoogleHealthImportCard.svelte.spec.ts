@@ -36,7 +36,6 @@ vi.mock('svelte-sonner', () => ({
 function connection(status: string, completed = 40, total = 40): Record<string, unknown> {
 	return {
 		status,
-		grantedScopes: ['https://www.googleapis.com/auth/fitness.activity.read'],
 		syncIssues: [],
 		backfillCompletedTypes: completed,
 		backfillTotalTypes: total,

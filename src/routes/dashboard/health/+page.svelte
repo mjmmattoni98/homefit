@@ -291,5 +291,5 @@
 		</div>
 	{/if}
 
-	<HealthCompareSection metrics={overview.metrics} />
+	<HealthCompareSection metrics={overview.metrics} days={OVERVIEW_DAYS} />
 {/if}

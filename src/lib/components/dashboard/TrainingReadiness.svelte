@@ -12,6 +12,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import Sparkline from './Sparkline.svelte';
+	import StatCard from './StatCard.svelte';
 
 	let {
 		readiness,
@@ -36,6 +37,16 @@
 		return m.readiness_timing_late();
 	}
 </script>
+
+{#snippet vital(title: string, value: string, spark: (number | null)[], change: string | null)}
+	<StatCard size="sm" {title} {value} subtitle={change}>
+		{#if spark.length >= 2}
+			<dd class="mt-1 max-w-[14rem]" aria-hidden="true">
+				<Sparkline values={spark} kind="line" color={CHART_COLORS.volume} />
+			</dd>
+		{/if}
+	</StatCard>
+{/snippet}
 
 {#if readiness !== null || hasTiming || vitals !== null}
 	<section class="min-w-0 border-t border-ink pt-10" aria-labelledby="readiness-title">
@@ -165,89 +176,39 @@
 				<h3 class="text-base font-medium text-ink">{m.readiness_vitals_title()}</h3>
 				<dl class="mt-4 grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-3 sm:gap-x-12 lg:grid-cols-4">
 					{#if vitals.weekHrvMs !== null}
-						<div class="flex min-w-0 flex-col gap-1">
-							<dt class="text-sm text-ink-3">{m.readiness_hrv()}</dt>
-							<dd>
-								<Measure
-									value={`${Math.round(vitals.weekHrvMs)} ms`}
-									class="text-3xl font-figure sm:text-4xl"
-									unitClass="ml-[0.2em] text-[0.45em] font-medium text-ink-3"
-								/>
-							</dd>
-							{#if vitals.hrvSpark.length >= 2}
-								<dd class="mt-1 max-w-[14rem]" aria-hidden="true">
-									<Sparkline values={vitals.hrvSpark} kind="line" color={CHART_COLORS.volume} />
-								</dd>
-							{/if}
-							{#if vitals.hrvDeltaMs !== null}
-								<dd class="text-sm text-ink-3">
-									{m.readiness_vs_baseline({
-										delta: `${formatSigned(vitals.hrvDeltaMs, 0)} ms`
-									})}
-								</dd>
-							{/if}
-						</div>
+						{@render vital(
+							m.readiness_hrv(),
+							`${Math.round(vitals.weekHrvMs)} ms`,
+							vitals.hrvSpark,
+							vitals.hrvDeltaMs === null
+								? null
+								: m.readiness_vs_baseline({ delta: `${formatSigned(vitals.hrvDeltaMs, 0)} ms` })
+						)}
 					{/if}
-
 					{#if vitals.weekRhrBpm !== null}
-						<div class="flex min-w-0 flex-col gap-1">
-							<dt class="text-sm text-ink-3">{m.readiness_rhr()}</dt>
-							<dd>
-								<Measure
-									value={`${Math.round(vitals.weekRhrBpm)} bpm`}
-									class="text-3xl font-figure sm:text-4xl"
-									unitClass="ml-[0.2em] text-[0.45em] font-medium text-ink-3"
-								/>
-							</dd>
-							{#if vitals.rhrSpark.length >= 2}
-								<dd class="mt-1 max-w-[14rem]" aria-hidden="true">
-									<Sparkline values={vitals.rhrSpark} kind="line" color={CHART_COLORS.volume} />
-								</dd>
-							{/if}
-							{#if vitals.rhrDeltaBpm !== null}
-								<dd class="text-sm text-ink-3">
-									{m.readiness_vs_baseline({
-										delta: `${formatSigned(vitals.rhrDeltaBpm, 1)} bpm`
-									})}
-								</dd>
-							{/if}
-						</div>
+						{@render vital(
+							m.readiness_rhr(),
+							`${Math.round(vitals.weekRhrBpm)} bpm`,
+							vitals.rhrSpark,
+							vitals.rhrDeltaBpm === null
+								? null
+								: m.readiness_vs_baseline({ delta: `${formatSigned(vitals.rhrDeltaBpm, 1)} bpm` })
+						)}
 					{/if}
-
 					{#if vitals.latestWeightKg !== null}
-						<div class="flex min-w-0 flex-col gap-1">
-							<dt class="text-sm text-ink-3">{m.readiness_weight()}</dt>
-							<dd>
-								<Measure
-									value={`${vitals.latestWeightKg.toFixed(1)} kg`}
-									class="text-3xl font-figure sm:text-4xl"
-									unitClass="ml-[0.2em] text-[0.45em] font-medium text-ink-3"
-								/>
-							</dd>
-							{#if vitals.weightSpark.length >= 2}
-								<dd class="mt-1 max-w-[14rem]" aria-hidden="true">
-									<Sparkline values={vitals.weightSpark} kind="line" color={CHART_COLORS.volume} />
-								</dd>
-							{/if}
-							{#if vitals.weightChangeKg !== null}
-								<dd class="text-sm text-ink-3">
-									{formatSigned(vitals.weightChangeKg, 1)} kg
-								</dd>
-							{/if}
-						</div>
+						{@render vital(
+							m.readiness_weight(),
+							`${vitals.latestWeightKg.toFixed(1)} kg`,
+							vitals.weightSpark,
+							vitals.weightChangeKg === null ? null : `${formatSigned(vitals.weightChangeKg, 1)} kg`
+						)}
 					{/if}
-
 					{#if vitals.latestBodyFatPct !== null}
-						<div class="flex min-w-0 flex-col gap-1">
-							<dt class="text-sm text-ink-3">{m.readiness_body_fat()}</dt>
-							<dd>
-								<Measure
-									value={`${formatNumber(vitals.latestBodyFatPct, 1, 1)} %`}
-									class="text-3xl font-figure sm:text-4xl"
-									unitClass="ml-[0.2em] text-[0.45em] font-medium text-ink-3"
-								/>
-							</dd>
-						</div>
+						<StatCard
+							size="sm"
+							title={m.readiness_body_fat()}
+							value="{formatNumber(vitals.latestBodyFatPct, 1, 1)} %"
+						/>
 					{/if}
 				</dl>
 			</div>

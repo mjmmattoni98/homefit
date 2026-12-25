@@ -3,7 +3,7 @@
 	import Measure from '#lib/components/Measure.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { dayFromNumber, dayNumber, dayToDate } from '#lib/days.js';
-	import { formatDate, formatNumber, formatSigned } from '#lib/format.js';
+	import { formatDate, formatNumber, formatSigned, formatWeekday } from '#lib/format.js';
 	import { metricLabel } from '#lib/google-health/labels.js';
 	import {
 		formatMetricNumber,
@@ -14,15 +14,17 @@
 	import { compareHealthMetrics } from '#lib/health-correlation.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SliderChart from '#lib/components/dashboard/SliderChart.svelte';
+	import StatCard from '#lib/components/dashboard/StatCard.svelte';
 
 	type MetricWithTrend = HealthMetric & { trend: HealthSummary[] };
 
 	let {
 		metrics,
-		days = 30
+		days
 	}: {
 		metrics: MetricWithTrend[];
-		days?: number;
+		/** Days of history in each trend. */
+		days: number;
 	} = $props();
 
 	const numericMetrics = $derived(
@@ -33,22 +35,12 @@
 	let rightKey = $state<string | null>(null);
 	let lagDays = $state<0 | 1>(0);
 
-	const leftMetric = $derived.by(() => {
-		if (leftKey) {
-			const found = numericMetrics.find((mItem) => mItem.dataType === leftKey);
-			if (found) return found;
-		}
-		return numericMetrics[0];
-	});
-
+	const leftMetric = $derived(
+		numericMetrics.find((metric) => metric.dataType === leftKey) ?? numericMetrics[0]
+	);
 	const rightMetric = $derived.by(() => {
-		if (rightKey && rightKey !== leftMetric?.dataType) {
-			const found = numericMetrics.find((mItem) => mItem.dataType === rightKey);
-			if (found) return found;
-		}
-		return (
-			numericMetrics.find((mItem) => mItem.dataType !== leftMetric?.dataType) ?? numericMetrics[1]
-		);
+		const others = numericMetrics.filter((metric) => metric !== leftMetric);
+		return others.find((metric) => metric.dataType === rightKey) ?? others[0];
 	});
 
 	const comparison = $derived(
@@ -79,22 +71,25 @@
 	const plotHeight = CHART_HEIGHT - TOP - BOTTOM_INSET;
 	const y = (norm: number) => TOP + plotHeight * (1 - Math.min(1, Math.max(0, norm)));
 
-	const leftPath = $derived(
+	const SIDES = [
+		{ side: 'left', norm: 'leftNorm', swatch: 'bg-sun', line: 'stroke-sun', dot: 'fill-sun' },
+		{
+			side: 'right',
+			norm: 'rightNorm',
+			swatch: 'bg-ink-2',
+			line: 'stroke-ink-2',
+			dot: 'fill-ink-2'
+		}
+	] as const;
+
+	const path = (key: 'leftNorm' | 'rightNorm') =>
 		points
-			.flatMap((p, index) =>
-				p.leftNorm === null ? [] : [`${x(index).toFixed(1)},${y(p.leftNorm).toFixed(1)}`]
-			)
+			.flatMap((point, index) => {
+				const norm = point[key];
+				return norm === null ? [] : [`${x(index).toFixed(1)},${y(norm).toFixed(1)}`];
+			})
 			.map((coord, i) => `${i === 0 ? 'M' : 'L'}${coord}`)
-			.join(' ')
-	);
-	const rightPath = $derived(
-		points
-			.flatMap((p, index) =>
-				p.rightNorm === null ? [] : [`${x(index).toFixed(1)},${y(p.rightNorm).toFixed(1)}`]
-			)
-			.map((coord, i) => `${i === 0 ? 'M' : 'L'}${coord}`)
-			.join(' ')
-	);
+			.join(' ');
 
 	function formatDisplay(metric: HealthMetric, val: number | null): string {
 		if (val === null) return m.chart_not_tracked();
@@ -119,18 +114,30 @@
 	const valueText = $derived.by(() => {
 		const point = cursor.announcedPoint;
 		if (point === undefined || !leftMetric || !rightMetric) return '';
-		const date = formatDate(dayToDate(point.date).getTime(), {
-			weekday: 'short',
-			day: 'numeric',
-			month: 'short'
-		});
+		const date = formatWeekday(dayToDate(point.date).getTime());
 		const later = laterDate(point.date);
 		const second = `${metricLabel(rightMetric.dataType)}${later === null ? '' : ` (${later})`}`;
 		return `${date}: ${metricLabel(leftMetric.dataType)} ${formatDisplay(leftMetric, point.left)}, ${second} ${formatDisplay(rightMetric, point.right)}`;
 	});
 </script>
 
-{#if numericMetrics.length >= 2 && leftMetric && rightMetric && comparison}
+{#snippet picker(label: string, metric: HealthMetric, onpick: (dataType: string) => void)}
+	<label class="flex flex-col gap-1 text-xs text-ink-3">
+		<span>{label}</span>
+		<select
+			class="h-9 border border-rule bg-day px-2.5 text-sm text-ink focus-visible:outline-2 focus-visible:outline-focus"
+			value={metric.dataType}
+			onchange={(event) => onpick(event.currentTarget.value)}
+		>
+			{#each numericMetrics as option (option.dataType)}
+				<option value={option.dataType}>{metricLabel(option.dataType)}</option>
+			{/each}
+		</select>
+	</label>
+{/snippet}
+
+{#if leftMetric && rightMetric && comparison}
+	{@const selected = { left: leftMetric, right: rightMetric }}
 	<section class="mt-16 border-t border-ink pt-10" aria-labelledby="health-compare-title">
 		<div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
 			<div class="min-w-0">
@@ -139,39 +146,14 @@
 			</div>
 
 			<div class="flex flex-wrap items-end gap-3">
-				<label class="flex flex-col gap-1 text-xs text-ink-3">
-					<span>{m.health_compare_first()}</span>
-					<select
-						class="h-9 border border-rule bg-day px-2.5 text-sm text-ink focus-visible:outline-2 focus-visible:outline-focus"
-						value={leftMetric.dataType}
-						onchange={(e) => {
-							const next = e.currentTarget.value;
-							if (next === rightMetric.dataType) rightKey = leftMetric.dataType;
-							leftKey = next;
-						}}
-					>
-						{#each numericMetrics as opt (opt.dataType)}
-							<option value={opt.dataType}>{metricLabel(opt.dataType)}</option>
-						{/each}
-					</select>
-				</label>
-
-				<label class="flex flex-col gap-1 text-xs text-ink-3">
-					<span>{m.health_compare_second()}</span>
-					<select
-						class="h-9 border border-rule bg-day px-2.5 text-sm text-ink focus-visible:outline-2 focus-visible:outline-focus"
-						value={rightMetric.dataType}
-						onchange={(e) => {
-							const next = e.currentTarget.value;
-							if (next === leftMetric.dataType) leftKey = rightMetric.dataType;
-							rightKey = next;
-						}}
-					>
-						{#each numericMetrics as opt (opt.dataType)}
-							<option value={opt.dataType}>{metricLabel(opt.dataType)}</option>
-						{/each}
-					</select>
-				</label>
+				{@render picker(m.health_compare_first(), leftMetric, (next) => {
+					if (next === rightMetric.dataType) rightKey = leftMetric.dataType;
+					leftKey = next;
+				})}
+				{@render picker(m.health_compare_second(), rightMetric, (next) => {
+					if (next === leftMetric.dataType) leftKey = rightMetric.dataType;
+					rightKey = next;
+				})}
 
 				<ToggleGroup.Root
 					type="single"
@@ -196,31 +178,17 @@
 		</div>
 
 		<dl class="mt-7 grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-3 sm:gap-x-12">
-			<div class="flex min-w-0 flex-col gap-1">
-				<dt class="text-sm text-ink-3">{m.health_compare_paired()}</dt>
-				<dd>
-					<Measure
-						value={formatNumber(comparison.pairedDays)}
-						class="text-3xl font-figure sm:text-4xl"
-						unitClass="ml-[0.2em] text-[0.45em] font-medium text-ink-3"
-					/>
-				</dd>
-			</div>
-
-			<div class="flex min-w-0 flex-col gap-1">
-				<dt class="text-sm text-ink-3">{m.health_compare_correlation()}</dt>
-				<dd>
-					<Measure
-						value={comparison.correlation === null ? '—' : formatSigned(comparison.correlation, 2)}
-						class="text-3xl font-figure sm:text-4xl"
-						unitClass="ml-[0.2em] text-[0.45em] font-medium text-ink-3"
-					/>
-				</dd>
-				{#if comparison.correlation === null}
-					<dd class="text-sm text-ink-3">{m.health_compare_insufficient()}</dd>
-				{/if}
-			</div>
-
+			<StatCard
+				size="sm"
+				title={m.health_compare_paired()}
+				value={formatNumber(comparison.pairedDays)}
+			/>
+			<StatCard
+				size="sm"
+				title={m.health_compare_correlation()}
+				value={comparison.correlation === null ? '—' : formatSigned(comparison.correlation, 2)}
+				subtitle={comparison.correlation === null ? m.health_compare_insufficient() : null}
+			/>
 			<div class="col-span-2 flex min-w-0 flex-col gap-1 sm:col-span-1">
 				<dt class="truncate text-sm text-ink-3">
 					{m.health_compare_split({ metric: metricLabel(leftMetric.dataType) })}
@@ -229,135 +197,106 @@
 					<Measure
 						value={formatDiff(rightMetric, comparison.highVsLowDiff)}
 						class="text-3xl font-figure sm:text-4xl"
-						unitClass="ml-[0.2em] text-[0.45em] font-medium text-ink-3"
 					/>
 				</dd>
 				<dd class="truncate text-sm text-ink-3">{metricLabel(rightMetric.dataType)}</dd>
 			</div>
 		</dl>
 
-		{#if points.length > 0}
-			<div class="mt-7">
-				<ul class="mb-3 flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-2">
+		<div class="mt-7">
+			<ul class="mb-3 flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-2">
+				{#each SIDES as { side, swatch } (side)}
 					<li class="flex items-center gap-2">
-						<span class="h-0.5 w-4 bg-sun" aria-hidden="true"></span>
-						{metricLabel(leftMetric.dataType)}
+						<span class="h-0.5 w-4 {swatch}" aria-hidden="true"></span>
+						{metricLabel(selected[side].dataType)}
 					</li>
-					<li class="flex items-center gap-2">
-						<span class="h-0.5 w-4 bg-ink-2" aria-hidden="true"></span>
-						{metricLabel(rightMetric.dataType)}
-					</li>
-				</ul>
-				<SliderChart
-					{cursor}
-					label={m.health_compare_chart_label({
-						first: metricLabel(leftMetric.dataType),
-						second: metricLabel(rightMetric.dataType)
-					})}
-					{valueText}
-					height={HEIGHT}
-				>
-					{#each [0, 0.5, 1] as level (level)}
-						<line x1={LEFT} x2={width - RIGHT} y1={y(level)} y2={y(level)} class="stroke-rule" />
-					{/each}
+				{/each}
+			</ul>
+			<SliderChart
+				{cursor}
+				label={m.health_compare_chart_label({
+					first: metricLabel(leftMetric.dataType),
+					second: metricLabel(rightMetric.dataType)
+				})}
+				{valueText}
+				height={HEIGHT}
+			>
+				{#each [0, 0.5, 1] as level (level)}
+					<line x1={LEFT} x2={width - RIGHT} y1={y(level)} y2={y(level)} class="stroke-rule" />
+				{/each}
 
-					{#if active !== null}
-						<rect
-							x={x(active) - step / 2}
-							y={TOP}
-							width={step}
-							height={plotHeight}
-							class="fill-ink/5"
-						/>
-					{/if}
+				{#if active !== null}
+					<rect
+						x={x(active) - step / 2}
+						y={TOP}
+						width={step}
+						height={plotHeight}
+						class="fill-ink/5"
+					/>
+				{/if}
 
-					{#if leftPath}
+				{#each SIDES as { side, norm, line } (side)}
+					{@const d = path(norm)}
+					{#if d}
 						<path
-							d={leftPath}
+							{d}
 							fill="none"
-							class="stroke-sun"
+							class={line}
 							stroke-width="2"
 							stroke-linejoin="round"
 							stroke-linecap="round"
 						/>
 					{/if}
-					{#if rightPath}
-						<path
-							d={rightPath}
-							fill="none"
-							class="stroke-ink-2"
-							stroke-width="2"
-							stroke-linejoin="round"
-							stroke-linecap="round"
-						/>
-					{/if}
+				{/each}
 
-					{#each points as point, index (point.date)}
-						{#if point.leftNorm !== null}
+				{#each points as point, index (point.date)}
+					{#each SIDES as { side, norm, dot } (side)}
+						{@const level = point[norm]}
+						{#if level !== null}
 							<circle
 								cx={x(index)}
-								cy={y(point.leftNorm)}
+								cy={y(level)}
 								r={active === index ? 4 : 2.5}
-								class="fill-sun stroke-day"
-								stroke-width="1"
-							/>
-						{/if}
-						{#if point.rightNorm !== null}
-							<circle
-								cx={x(index)}
-								cy={y(point.rightNorm)}
-								r={active === index ? 4 : 2.5}
-								class="fill-ink-2 stroke-day"
+								class="{dot} stroke-day"
 								stroke-width="1"
 							/>
 						{/if}
 					{/each}
+				{/each}
 
-					{#each cursor.xTicks as tick (tick.point.date)}
-						<text x={x(tick.index)} y={HEIGHT - 8} text-anchor="middle" class="fill-ink-3 text-xs">
-							{formatDate(dayToDate(tick.point.date).getTime())}
-						</text>
-					{/each}
-					{#snippet readout(activePoint)}
-						{@const later = laterDate(activePoint.date)}
-						<div
-							class="pointer-events-none absolute top-3 z-10 w-[228px] border border-rule bg-day px-3 py-2.5 text-xs text-ink shadow-lift"
-							style:left="{cursor.readoutLeft}px"
-						>
-							<p class="font-medium">
-								{formatDate(dayToDate(activePoint.date).getTime(), {
-									weekday: 'short',
-									day: 'numeric',
-									month: 'short'
-								})}
-							</p>
-							<dl class="mt-1.5 space-y-1">
+				{#each cursor.xTicks as tick (tick.point.date)}
+					<text x={x(tick.index)} y={HEIGHT - 8} text-anchor="middle" class="fill-ink-3 text-xs">
+						{formatDate(dayToDate(tick.point.date).getTime())}
+					</text>
+				{/each}
+				{#snippet readout(activePoint)}
+					{@const later = laterDate(activePoint.date)}
+					<div
+						class="pointer-events-none absolute top-3 z-10 w-[228px] border border-rule bg-day px-3 py-2.5 text-xs text-ink shadow-lift"
+						style:left="{cursor.readoutLeft}px"
+					>
+						<p class="font-medium">
+							{formatWeekday(dayToDate(activePoint.date).getTime())}
+						</p>
+						<dl class="mt-1.5 space-y-1">
+							{#each SIDES as { side, swatch } (side)}
 								<div class="flex justify-between gap-2">
 									<dt class="flex items-center gap-1.5 truncate text-ink-2">
-										<span class="size-2 shrink-0 bg-sun"></span>
-										<span class="truncate">{metricLabel(leftMetric.dataType)}</span>
-									</dt>
-									<dd class="shrink-0 font-medium">
-										{formatDisplay(leftMetric, activePoint.left)}
-									</dd>
-								</div>
-								<div class="flex justify-between gap-2">
-									<dt class="flex items-center gap-1.5 truncate text-ink-2">
-										<span class="size-2 shrink-0 bg-ink-2"></span>
-										<span class="truncate">{metricLabel(rightMetric.dataType)}</span>
-										{#if later !== null}
+										<span class="size-2 shrink-0 {swatch}"></span>
+										<span class="truncate">{metricLabel(selected[side].dataType)}</span>
+										{#if side === 'right' && later !== null}
 											<span class="shrink-0 text-ink-3">{later}</span>
 										{/if}
 									</dt>
 									<dd class="shrink-0 font-medium">
-										{formatDisplay(rightMetric, activePoint.right)}
+										{formatDisplay(selected[side], activePoint[side])}
 									</dd>
 								</div>
-							</dl>
-						</div>
-					{/snippet}
-				</SliderChart>
-			</div>
-		{/if}
+							{/each}
+						</dl>
+					</div>
+				{/snippet}
+			</SliderChart>
+		</div>
 	</section>
 {/if}

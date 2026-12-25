@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import type { HistoryDay } from '#lib/daily-goals.js';
 	import { dayToDate, weekdayIndex } from '#lib/days.js';
-	import { formatDate } from '#lib/format.js';
+	import { formatWeekday } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import { historyDayLabel } from './labels.js';
@@ -54,7 +54,7 @@
 					day.day === selected && 'z-10 outline-2 outline-offset-1 outline-foreground'
 				)}
 				aria-current={day.day === selected ? 'date' : undefined}
-				aria-label={`${formatDate(dayToDate(day.day).getTime(), { weekday: 'short', day: 'numeric', month: 'short' })}: ${historyDayLabel(day)}`}
+				aria-label={`${formatWeekday(dayToDate(day.day).getTime())}: ${historyDayLabel(day)}`}
 			></a>
 		{/each}
 	</div>

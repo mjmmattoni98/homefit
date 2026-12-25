@@ -1,9 +1,14 @@
 <script lang="ts">
 	import { ChartCursor } from '#lib/chart-cursor.svelte.js';
-	import Measure from '#lib/components/Measure.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { dayToDate } from '#lib/days.js';
-	import { formatDate, formatHours, formatNumber, formatSigned } from '#lib/format.js';
+	import {
+		formatDate,
+		formatHours,
+		formatNumber,
+		formatSigned,
+		formatWeekday
+	} from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import {
 		eveningAxis,
@@ -15,6 +20,7 @@
 	} from '#lib/sleep-sources.js';
 	import { cn } from '#lib/utils.js';
 	import SliderChart from './SliderChart.svelte';
+	import StatCard from './StatCard.svelte';
 
 	let {
 		comparison,
@@ -109,6 +115,9 @@
 		}));
 	});
 
+	const signedMinutes = (minutes: number | null) =>
+		minutes === null ? '—' : `${formatSigned(minutes)} min`;
+
 	function formatOffsetHint(offset: number | null): string {
 		if (offset === null) return '';
 		const rounded = Math.round(offset);
@@ -127,7 +136,7 @@
 			});
 		}
 		const field = { asleep: 'asleepMin', inBed: 'inBedMin', timing: 'bedMinute' } as const;
-		return `${formatSigned(sleepCycle[field[metric]] - googleHealth[field[metric]], 0)} min`;
+		return signedMinutes(sleepCycle[field[metric]] - googleHealth[field[metric]]);
 	}
 
 	function sourceValueText(source: SourceNight | null): string {
@@ -152,11 +161,7 @@
 	const valueText = $derived.by(() => {
 		const p = cursor.announcedPoint;
 		if (!p) return '';
-		const date = formatDate(dayToDate(p.night).getTime(), {
-			weekday: 'short',
-			day: 'numeric',
-			month: 'short'
-		});
+		const date = formatWeekday(dayToDate(p.night).getTime());
 		return `${date}: ${m.sleep_sources_legend_sc()} ${sourceValueText(p.sleepCycle)}, ${m.sleep_sources_legend_gh()} ${sourceValueText(p.googleHealth)}`;
 	});
 
@@ -254,74 +259,41 @@
 
 	{#if comparison.sharedNights > 0}
 		<dl class="mt-7 grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-4 sm:gap-x-10">
-			<div class="flex min-w-0 flex-col gap-1">
-				<dt class="text-sm text-moon-2">{m.sleep_sources_shared_nights()}</dt>
-				<dd>
-					<Measure
-						value={formatNumber(comparison.sharedNights)}
-						class="text-3xl font-figure sm:text-4xl"
-						unitClass="ml-[0.2em] text-[0.45em] font-medium text-moon-2"
-					/>
-				</dd>
-				<dd class="text-sm text-moon-2">
-					{m.sleep_sources_shared_hint({
-						scOnly: comparison.sleepCycleOnlyNights,
-						ghOnly: comparison.googleOnlyNights
-					})}
-				</dd>
-			</div>
-
-			<div class="flex min-w-0 flex-col gap-1">
-				<dt class="text-sm text-moon-2">{m.sleep_sources_asleep_diff()}</dt>
-				<dd>
-					<Measure
-						value={comparison.asleepDeltaMin === null
-							? '—'
-							: `${formatSigned(comparison.asleepDeltaMin, 0)} min`}
-						class="text-3xl font-figure sm:text-4xl"
-						unitClass="ml-[0.2em] text-[0.45em] font-medium text-moon-2"
-					/>
-				</dd>
-				{#if comparison.asleepMeanAbsDiffMin !== null}
-					<dd class="text-sm text-moon-2">
-						{m.sleep_sources_asleep_diff_hint({
+			<StatCard
+				night
+				size="sm"
+				title={m.sleep_sources_shared_nights()}
+				value={formatNumber(comparison.sharedNights)}
+				subtitle={m.sleep_sources_shared_hint({
+					scOnly: comparison.sleepCycleOnlyNights,
+					ghOnly: comparison.googleOnlyNights
+				})}
+			/>
+			<StatCard
+				night
+				size="sm"
+				title={m.sleep_sources_asleep_diff()}
+				value={signedMinutes(comparison.asleepDeltaMin)}
+				subtitle={comparison.asleepMeanAbsDiffMin === null
+					? null
+					: m.sleep_sources_asleep_diff_hint({
 							abs: formatNumber(Math.round(comparison.asleepMeanAbsDiffMin))
 						})}
-					</dd>
-				{/if}
-			</div>
-
-			<div class="flex min-w-0 flex-col gap-1">
-				<dt class="text-sm text-moon-2">{m.sleep_sources_bedtime_offset()}</dt>
-				<dd>
-					<Measure
-						value={comparison.bedtimeOffsetMin === null
-							? '—'
-							: `${formatSigned(comparison.bedtimeOffsetMin, 0)} min`}
-						class="text-3xl font-figure sm:text-4xl"
-						unitClass="ml-[0.2em] text-[0.45em] font-medium text-moon-2"
-					/>
-				</dd>
-				{#if comparison.bedtimeOffsetMin !== null}
-					<dd class="text-sm text-moon-2">{formatOffsetHint(comparison.bedtimeOffsetMin)}</dd>
-				{/if}
-			</div>
-
-			<div class="flex min-w-0 flex-col gap-1">
-				<dt class="text-sm text-moon-2">{m.sleep_sources_wake_offset()}</dt>
-				<dd>
-					<Measure
-						value={comparison.wakeOffsetMin === null
-							? '—'
-							: `${formatSigned(comparison.wakeOffsetMin, 0)} min`}
-						class="text-3xl font-figure sm:text-4xl"
-						unitClass="ml-[0.2em] text-[0.45em] font-medium text-moon-2"
-					/>
-				</dd>
-				{#if comparison.wakeOffsetMin !== null}
-					<dd class="text-sm text-moon-2">{formatOffsetHint(comparison.wakeOffsetMin)}</dd>
-				{/if}
-			</div>
+			/>
+			<StatCard
+				night
+				size="sm"
+				title={m.sleep_sources_bedtime_offset()}
+				value={signedMinutes(comparison.bedtimeOffsetMin)}
+				subtitle={formatOffsetHint(comparison.bedtimeOffsetMin)}
+			/>
+			<StatCard
+				night
+				size="sm"
+				title={m.sleep_sources_wake_offset()}
+				value={signedMinutes(comparison.wakeOffsetMin)}
+				subtitle={formatOffsetHint(comparison.wakeOffsetMin)}
+			/>
 		</dl>
 	{:else if availability.sleepCycle.nights === 0 && availability.googleHealth.nights === 0}
 		<p class="mt-6 text-sm text-moon-2">{m.sleep_sources_no_main_nights()}</p>
@@ -504,11 +476,7 @@
 						style:left="{cursor.readoutLeft}px"
 					>
 						<p class="font-medium">
-							{formatDate(dayToDate(activePoint.night).getTime(), {
-								weekday: 'short',
-								day: 'numeric',
-								month: 'short'
-							})}
+							{formatWeekday(dayToDate(activePoint.night).getTime())}
 						</p>
 						<dl class="mt-1.5 space-y-1">
 							<div class="flex justify-between gap-2">

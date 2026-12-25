@@ -31,6 +31,7 @@ function metric(dataType: string, primaryUnit: string, values: number[]): Metric
 describe('HealthCompareSection', () => {
 	it('lets the keyboard inspect each day', async () => {
 		render(HealthCompareSection, {
+			days: 30,
 			metrics: [
 				metric('steps', 'steps', [4000, 5000, 6000, 7000]),
 				metric('total-calories', 'kcal', [2100, 2200, 2300, 2400])
@@ -48,6 +49,7 @@ describe('HealthCompareSection', () => {
 
 	it('dates the second metric by its own day in the next-day comparison', async () => {
 		render(HealthCompareSection, {
+			days: 30,
 			metrics: [
 				metric('steps', 'steps', [4000, 5000, 6000, 7000]),
 				metric('total-calories', 'kcal', [2100, 2200, 2300, 2400])
@@ -65,6 +67,7 @@ describe('HealthCompareSection', () => {
 
 	it('keeps the day chosen with the keyboard when the mouse leaves the chart', async () => {
 		render(HealthCompareSection, {
+			days: 30,
 			metrics: [
 				metric('steps', 'steps', [4000, 5000, 6000, 7000]),
 				metric('total-calories', 'kcal', [2100, 2200, 2300, 2400])
@@ -84,6 +87,7 @@ describe('HealthCompareSection', () => {
 
 	it('shows the day under the mouse until the mouse leaves', async () => {
 		render(HealthCompareSection, {
+			days: 30,
 			metrics: [
 				metric('steps', 'steps', [4000, 5000, 6000, 7000]),
 				metric('total-calories', 'kcal', [2100, 2200, 2300, 2400])

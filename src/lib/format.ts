@@ -24,6 +24,11 @@ export function formatDateLong(ms: number): string {
 	return formatDate(ms, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** Weekday and date ("Tue, Oct 27") of one day on a chart. */
+export function formatWeekday(ms: number): string {
+	return formatDate(ms, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
 /** Month and year ("Nov 2024") for axis labels on spans of several months. */
 export function formatMonthAxis(ms: number): string {
 	return formatDate(ms, { month: 'short', year: 'numeric' });

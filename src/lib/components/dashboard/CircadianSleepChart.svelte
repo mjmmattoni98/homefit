@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { ChartCursor } from '#lib/chart-cursor.svelte.js';
-	import Measure from '#lib/components/Measure.svelte';
 	import { dayToDate } from '#lib/days.js';
-	import { formatDate, formatNumber } from '#lib/format.js';
+	import { formatDate, formatNumber, formatWeekday } from '#lib/format.js';
 	import type { CircadianSummary } from '#lib/overview.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { eveningAxis, formatEveningMinute } from '#lib/sleep-sources.js';
 	import SliderChart from './SliderChart.svelte';
+	import StatCard from './StatCard.svelte';
 
 	let {
 		circadian,
@@ -71,12 +71,7 @@
 	const valueText = $derived.by(() => {
 		const p = cursor.announcedPoint;
 		if (!p) return '';
-		const date = formatDate(dayToDate(p.night).getTime(), {
-			weekday: 'short',
-			day: 'numeric',
-			month: 'short'
-		});
-		return `${date}: ${m.chart_time_range({
+		return `${formatWeekday(dayToDate(p.night).getTime())}: ${m.chart_time_range({
 			from: formatEveningMinute(p.bedMinute),
 			to: formatEveningMinute(p.wakeMinute)
 		})}`;
@@ -91,59 +86,31 @@
 	<p class="mt-2 max-w-[62ch] text-sm text-moon-2">{m.circadian_desc()}</p>
 
 	<dl class="mt-7 grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-4 sm:gap-x-10">
-		<div class="flex min-w-0 flex-col gap-1">
-			<dt class="text-sm text-moon-2">{m.circadian_bedtime()}</dt>
-			<dd>
-				<Measure
-					value={circadian.meanBedtime ?? '—'}
-					class="text-3xl font-figure sm:text-4xl"
-					unitClass="ml-[0.2em] text-[0.45em] font-medium text-moon-2"
-				/>
-			</dd>
-			{#if latencyMin !== null}
-				<dd class="text-sm text-moon-2">
-					{m.kpi_latency_only({ latency: formatNumber(Math.round(latencyMin)) })}
-				</dd>
-			{/if}
-		</div>
-
-		<div class="flex min-w-0 flex-col gap-1">
-			<dt class="text-sm text-moon-2">{m.circadian_wake()}</dt>
-			<dd>
-				<Measure
-					value={circadian.meanWakeTime ?? '—'}
-					class="text-3xl font-figure sm:text-4xl"
-					unitClass="ml-[0.2em] text-[0.45em] font-medium text-moon-2"
-				/>
-			</dd>
-		</div>
-
-		<div class="flex min-w-0 flex-col gap-1">
-			<dt class="text-sm text-moon-2">{m.circadian_regularity()}</dt>
-			<dd>
-				<Measure
-					value={regularity === null ? '—' : `${Math.round(regularity)}%`}
-					class="text-3xl font-figure sm:text-4xl"
-					unitClass="ml-[0.2em] text-[0.45em] font-medium text-moon-2"
-				/>
-			</dd>
-		</div>
-
-		<div class="flex min-w-0 flex-col gap-1">
-			<dt class="text-sm text-moon-2">{m.circadian_jetlag()}</dt>
-			<dd>
-				<Measure
-					value={circadian.socialJetlagMin === null
-						? '—'
-						: `${Math.abs(Math.round(circadian.socialJetlagMin))} min`}
-					class="text-3xl font-figure sm:text-4xl"
-					unitClass="ml-[0.2em] text-[0.45em] font-medium text-moon-2"
-				/>
-			</dd>
-			{#if jetlagHint}
-				<dd class="text-sm text-moon-2">{jetlagHint}</dd>
-			{/if}
-		</div>
+		<StatCard
+			night
+			size="sm"
+			title={m.circadian_bedtime()}
+			value={circadian.meanBedtime ?? '—'}
+			subtitle={latencyMin === null
+				? null
+				: m.kpi_latency_only({ latency: formatNumber(Math.round(latencyMin)) })}
+		/>
+		<StatCard night size="sm" title={m.circadian_wake()} value={circadian.meanWakeTime ?? '—'} />
+		<StatCard
+			night
+			size="sm"
+			title={m.circadian_regularity()}
+			value={regularity === null ? '—' : `${Math.round(regularity)}%`}
+		/>
+		<StatCard
+			night
+			size="sm"
+			title={m.circadian_jetlag()}
+			value={circadian.socialJetlagMin === null
+				? '—'
+				: `${Math.abs(Math.round(circadian.socialJetlagMin))} min`}
+			subtitle={jetlagHint}
+		/>
 	</dl>
 
 	{#if points.length > 0}
@@ -236,11 +203,7 @@
 						style:left="{cursor.readoutLeft}px"
 					>
 						<p class="font-medium">
-							{formatDate(dayToDate(activePoint.night).getTime(), {
-								weekday: 'short',
-								day: 'numeric',
-								month: 'short'
-							})}
+							{formatWeekday(dayToDate(activePoint.night).getTime())}
 						</p>
 						<dl class="mt-1.5 space-y-1">
 							<div class="flex justify-between gap-2">

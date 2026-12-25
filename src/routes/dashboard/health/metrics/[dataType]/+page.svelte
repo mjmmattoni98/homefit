@@ -212,7 +212,6 @@
 					<Measure
 						value={String(formatSummaryValue(metric, metric.latestSummary, m.health_recorded()))}
 						class="text-5xl font-figure"
-						unitClass="ml-[0.2em] text-[0.45em] font-medium text-ink-3"
 					/>
 				</dd>
 				{#if lastRecorded !== null}

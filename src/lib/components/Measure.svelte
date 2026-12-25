@@ -8,7 +8,7 @@
 		value,
 		class: className,
 		numberClass,
-		unitClass = 'ml-[0.25em] text-[0.55em] font-medium tracking-normal text-muted-foreground'
+		unitClass = 'ml-[0.2em] text-[0.45em] font-medium text-ink-3'
 	}: { value: string; class?: string; numberClass?: string; unitClass?: string } = $props();
 
 	const parts = $derived(splitUnit(value));

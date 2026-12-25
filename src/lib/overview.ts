@@ -682,9 +682,10 @@ export function workoutTimingImpact(
 }
 
 export interface VitalsReadinessSummary {
-	latestHrvMs: number | null;
+	/** Mean of the last 7 days, and its difference from the mean of the last 28. */
+	weekHrvMs: number | null;
 	hrvDeltaMs: number | null;
-	latestRhrBpm: number | null;
+	weekRhrBpm: number | null;
 	rhrDeltaBpm: number | null;
 	latestWeightKg: number | null;
 	weightChangeKg: number | null;
@@ -694,38 +695,58 @@ export interface VitalsReadinessSummary {
 	weightSpark: (number | null)[];
 }
 
-/** Summarizes Google Health autonomic readiness (HRV, RHR) and body composition over `[from, to]`. */
+/** The 7 days ending `to` against the 28 days ending `to`, whatever period is shown. */
+function weekAgainstBaseline(
+	vitalsDays: readonly DailyVitalsPoint[],
+	to: string,
+	pick: (day: DailyVitalsPoint) => number | undefined
+): { week: number | null; delta: number | null } {
+	const weekStartDay = dayFromNumber(dayNumber(to) - 6);
+	const baselineStart = dayFromNumber(dayNumber(to) - 27);
+	const values = (from: string, before: string) =>
+		vitalsDays.flatMap((d) => {
+			const value = d.day >= from && d.day <= before ? pick(d) : undefined;
+			return value === undefined ? [] : [value];
+		});
+	const recent = values(weekStartDay, to);
+	const baseline = values(baselineStart, to);
+	const week = mean(recent);
+	const typical = mean(baseline);
+	// Without earlier readings the baseline would be the same week compared with itself.
+	const comparable = baseline.length >= 3 && baseline.length > recent.length;
+	return {
+		week,
+		delta: comparable && week !== null && typical !== null ? week - typical : null
+	};
+}
+
+/**
+ * Summarizes Google Health autonomic readiness (HRV, RHR) up to `to`, and body composition over
+ * `[from, to]`; a null `from` takes in everything recorded.
+ */
 export function summarizeVitals(
 	vitalsDays: readonly DailyVitalsPoint[],
-	from: string,
+	from: string | null,
 	to: string
 ): VitalsReadinessSummary | null {
-	if (vitalsDays.length === 0) return null;
-	const inWindow = vitalsDays.filter((d) => d.day >= from && d.day <= to);
-	const source = inWindow.length > 0 ? inWindow : vitalsDays.slice(-30);
-
-	const hrvs = source.flatMap((d) => (d.hrvMs !== undefined ? [d.hrvMs] : []));
-	const rhrs = source.flatMap((d) => (d.rhrBpm !== undefined ? [d.rhrBpm] : []));
+	const source = vitalsDays.filter((d) => (from === null || d.day >= from) && d.day <= to);
+	const hrv = weekAgainstBaseline(vitalsDays, to, (d) => d.hrvMs);
+	const rhr = weekAgainstBaseline(vitalsDays, to, (d) => d.rhrBpm);
 	const weights = source.flatMap((d) => (d.weightKg !== undefined ? [d.weightKg] : []));
 	const fats = source.flatMap((d) => (d.bodyFatPct !== undefined ? [d.bodyFatPct] : []));
 
-	if (hrvs.length === 0 && rhrs.length === 0 && weights.length === 0 && fats.length === 0) {
+	if (hrv.week === null && rhr.week === null && weights.length === 0 && fats.length === 0) {
 		return null;
 	}
 
-	const latestHrvMs = hrvs.at(-1) ?? null;
-	const baselineHrvMs = hrvs.length >= 3 ? mean(hrvs) : null;
-	const latestRhrBpm = rhrs.at(-1) ?? null;
-	const baselineRhrBpm = rhrs.length >= 3 ? mean(rhrs) : null;
 	const latestWeightKg = weights.at(-1) ?? null;
 	const weightChangeKg = weights.length >= 2 ? weights.at(-1)! - weights[0] : null;
 
 	return {
-		latestHrvMs,
-		hrvDeltaMs: latestHrvMs !== null && baselineHrvMs !== null ? latestHrvMs - baselineHrvMs : null,
-		latestRhrBpm,
-		rhrDeltaBpm:
-			latestRhrBpm !== null && baselineRhrBpm !== null ? latestRhrBpm - baselineRhrBpm : null,
+		weekHrvMs: hrv.week,
+		hrvDeltaMs: hrv.delta,
+		weekRhrBpm: rhr.week,
+		rhrDeltaBpm: rhr.delta,
 		latestWeightKg,
 		weightChangeKg,
 		latestBodyFatPct: fats.at(-1) ?? null,

@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import * as m from '#lib/paraglide/messages.js';
-	import { formatDateLong, splitUnit } from '#lib/format.js';
+	import { splitUnit } from '#lib/format.js';
 	import { metricLabel } from '#lib/google-health/labels.js';
 	import {
 		formatDuration,
 		formatMetricNumber,
+		formatRecordedDate,
 		formatSummaryValue,
 		summaryNumber,
 		trendDelta,
@@ -41,8 +42,7 @@
 		return `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${amount}`;
 	});
 	const lastRecorded = $derived(
-		metric.latestSummary.latestTimestamp ??
-			new Date(`${metric.latestSummary.localDate}T00:00:00.000Z`).getTime()
+		formatRecordedDate(metric, metric.latestSummary.latestTimestamp, metric.latestSummary.localDate)
 	);
 
 	// Sleep is measured on the nights, so its rows carry the night field with them.
@@ -120,7 +120,7 @@
 			<span class={cn('block', night ? 'text-moon-2' : 'text-ink-2')}>{value}</span>
 		{/if}
 		<span class={cn('block text-sm whitespace-nowrap', night ? 'text-moon-2' : 'text-ink-3')}>
-			{m.health_last_recorded({ date: formatDateLong(lastRecorded) })}
+			{m.health_last_recorded({ date: lastRecorded })}
 		</span>
 	</span>
 

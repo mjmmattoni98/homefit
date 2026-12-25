@@ -128,7 +128,9 @@
 	const readiness = $derived(sleepReadiness(records));
 	const timingBuckets = $derived(workoutTimingImpact(records));
 	const vitals = $derived(
-		dashboard && summary ? summarizeVitals(dashboard.vitalsDays, summary.from, summary.to) : null
+		dashboard && summary
+			? summarizeVitals(dashboard.vitalsDays, period === 'all' ? null : summary.from, summary.to)
+			: null
 	);
 
 	const comparedWith = $derived(period === 'all' ? '' : m.vs_previous_days({ days: period }));

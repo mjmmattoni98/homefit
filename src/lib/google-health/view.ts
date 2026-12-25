@@ -1,4 +1,5 @@
-import { formatNumber } from '#lib/format.js';
+import { dayToDate } from '#lib/days.js';
+import { formatDateLong, formatNumber } from '#lib/format.js';
 
 export const HEALTH_CATEGORIES = [
 	'activity',
@@ -44,6 +45,19 @@ export function isHealthCategory(value: string): value is HealthCategory {
 
 export function isHealthDataType(value: string): boolean {
 	return value.length <= 96 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+}
+
+/**
+ * The date of a record, written out. Daily records hold a calendar date, stored as midnight UTC,
+ * which is still the day before in time zones west of UTC.
+ */
+export function formatRecordedDate(
+	metric: Pick<HealthMetric, 'recordKind'>,
+	timestamp: number | null,
+	localDate: string
+): string {
+	const isDate = timestamp === null || metric.recordKind === 'daily';
+	return formatDateLong(isDate ? dayToDate(localDate).getTime() : timestamp);
 }
 
 export function summaryNumber(

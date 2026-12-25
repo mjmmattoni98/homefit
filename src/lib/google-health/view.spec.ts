@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	dateRange,
 	formatMetricValue,
+	formatRecordedDate,
 	formatSummaryValue,
 	isHealthCategory,
 	isHealthDataType,
@@ -36,6 +37,13 @@ const baseMetric: HealthMetric = {
 };
 
 describe('Google Health view helpers', () => {
+	it('dates a moment by its own time and a daily record by its calendar date', () => {
+		const noon = new Date(2026, 7, 21, 12).getTime();
+		expect(formatRecordedDate({ recordKind: 'sample' }, noon, '2026-08-20')).toBe('Aug 21, 2026');
+		expect(formatRecordedDate({ recordKind: 'daily' }, noon, '2026-08-20')).toBe('Aug 20, 2026');
+		expect(formatRecordedDate({ recordKind: 'sample' }, null, '2026-08-20')).toBe('Aug 20, 2026');
+	});
+
 	it('uses the registry aggregation when selecting a summary value', () => {
 		expect(summaryNumber({ aggregation: 'sum' }, baseSummary)).toBe(144);
 		expect(summaryNumber({ aggregation: 'average' }, baseSummary)).toBe(72);

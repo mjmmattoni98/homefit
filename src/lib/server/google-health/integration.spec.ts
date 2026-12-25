@@ -82,6 +82,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	vi.useRealTimers();
 });
 
 /** An ISO timestamp `days` before now, at a fixed UTC hour so local dates are predictable. */
@@ -646,6 +647,50 @@ describe('Google Health synchronization', () => {
 			after: null
 		});
 		expect(page.records.map((record) => record.primaryValue)).toEqual([1850]);
+	});
+
+	it('splits a roll-up window longer than Google accepts into several requests', async () => {
+		// One date throughout, even when midnight passes while it runs.
+		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+		const userId = await createUser(database.db);
+		const connectionId = await connect(userId);
+		await sync(connectionId);
+		google.grantedScopes = [METRICS_SCOPE, ACTIVITY_SCOPE];
+		const [connection] = await database.db
+			.update(googleHealthConnection)
+			.set({ grantedScopes: google.grantedScopes })
+			.where(eq(googleHealthConnection.id, connectionId))
+			.returning();
+		type CivilDate = { date: { year: number; month: number; day: number } };
+		const days = ({ date }: CivilDate) => Date.UTC(date.year, date.month - 1, date.day) / DAY_MS;
+		const ranges: { start: number; end: number }[] = [];
+		google.setHandler('calories-in-heart-rate-zone', ({ body }) => {
+			const { range } = body as { range: { start: CivilDate; end: CivilDate } };
+			const [start, end] = [days(range.start), days(range.end)];
+			if (end - start > 14) throw new Response('{}', { status: 400 });
+			ranges.push({ start, end });
+			return { points: [] };
+		});
+		// Two changed days a month apart, merged into one window.
+		for (const age of [31, 1]) {
+			await queueIncrementalWindow(
+				database.db,
+				{ connectionId, generation: connection.generation, grantedScopes: google.grantedScopes },
+				'calories-in-heart-rate-zone',
+				{ start: daysAgo(age).slice(0, 10), end: daysAgo(age - 1).slice(0, 10) },
+				'webhook'
+			);
+		}
+
+		await sync(connectionId);
+
+		const today = Math.floor(Date.now() / DAY_MS);
+		expect(ranges).toEqual([
+			{ start: today - 31, end: today - 17 },
+			{ start: today - 17, end: today - 3 },
+			{ start: today - 3, end: today + 1 }
+		]);
+		expect((await getConnectionStatus(database.db, userId))?.syncIssues).toEqual([]);
 	});
 
 	it('isolates a failing metric, keeps its issue visible after other successes, and resumes its page manually', async () => {

@@ -28,6 +28,8 @@ import {
 import { SYNCABLE_STATUSES, type NormalizedHealthPoint } from './types';
 
 const FIRST_ROLLUP_DATE = '2000-01-01';
+// The longest range Google accepts for every daily roll-up.
+const ROLLUP_MAX_DAYS = 14;
 const RETRY_BASE_MS = 30_000;
 const RETRY_MAX_MS = 6 * 60 * 60 * 1000;
 const CLAIM_TTL_MS = 10 * 60 * 1000;
@@ -199,7 +201,7 @@ function completionFor(
 			return {
 				nextWindow: {
 					start: rollupRange.end,
-					end: minDate(addDays(rollupRange.end, 14), terminal)
+					end: minDate(addDays(rollupRange.end, ROLLUP_MAX_DAYS), terminal)
 				},
 				finish: false
 			};
@@ -771,7 +773,12 @@ async function processCursor(
 					});
 					return 'next';
 				}
-				rollupRange = { start, end: minDate(cursor.windowEnd ?? addDays(start, 14), terminal) };
+				// Merged windows can be longer than one request may ask for; completionFor reads the rest.
+				const longest = addDays(start, ROLLUP_MAX_DAYS);
+				rollupRange = {
+					start,
+					end: minDate(minDate(cursor.windowEnd ?? longest, longest), terminal)
+				};
 			}
 			const filter = timeFilterFor(cursor, definition);
 			const page = await fetchGoogleHealthDataPage({

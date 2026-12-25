@@ -54,8 +54,11 @@
 	const night = $derived(kind === 'sleep');
 
 	async function onFileChange(event: Event) {
-		const file = (event.currentTarget as HTMLInputElement).files?.[0];
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
 		if (!file) return;
+		// Browsers report no change when the file already chosen is picked again, corrected or not.
+		input.value = '';
 		parsing = true;
 		fileName = file.name;
 		parseError = null;

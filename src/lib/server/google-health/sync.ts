@@ -4,19 +4,21 @@ import type { Database, Executor } from '../db/types';
 import { googleHealthConnection, googleHealthSyncCursor, googleHealthSyncRun } from '../db/schema';
 import {
 	GoogleHealthError,
+	failureLabel,
 	fetchGoogleHealthDataPage,
 	refreshAccessToken,
 	type GoogleHealthTimeFilter
 } from './api-client';
+import { addDays, parseCivilDate, utcDate } from './civil-date';
 import type { GoogleHealthConfig } from './config';
-import { storedTokenEnvelope } from './connection';
+import { SHARED_ERROR, storedTokenEnvelope } from './connection';
 import {
 	encryptRefreshToken,
 	rotateRefreshTokenEnvelope,
 	type EncryptedTokenEnvelope
 } from './crypto';
 import { claimableCursor, countFinishedBackfills } from './cursors';
-import { canonicalPhysicalCoverageKey, normalizeGooglePoint } from './normalize';
+import { canonicalPhysicalCoverageKey, isCivilTime, normalizeGooglePoint } from './normalize';
 import { getMetricDefinition, type MetricDefinition } from './registry';
 import {
 	applyPoints,
@@ -36,26 +38,13 @@ const CLAIM_TTL_MS = 10 * 60 * 1000;
 const ACCESS_TOKEN_MARGIN_MS = 60_000;
 /** How long one job may work on a connection before yielding to let other connections run. */
 export const DEFAULT_SYNC_BUDGET_MS = 4 * 60 * 1000;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 type ConnectionRow = typeof googleHealthConnection.$inferSelect;
 type CursorRow = typeof googleHealthSyncCursor.$inferSelect;
 
 // Older versions paused the whole connection for metric errors too. Only an explicit shared
 // failure may gate otherwise claimable work; cursor retry times still apply to legacy failures.
-const sharedBackoff = sql`coalesce(
-	starts_with(${googleHealthConnection.lastErrorCode}, 'token_refresh_')
-	or starts_with(${googleHealthConnection.lastErrorCode}, 'rate_limit_')
-	or ${googleHealthConnection.lastErrorCode} = 'http_429', false
-)`;
-
-function hasSharedBackoff(connection: ConnectionRow): boolean {
-	return (
-		connection.lastErrorCode?.startsWith('token_refresh_') === true ||
-		connection.lastErrorCode?.startsWith('rate_limit_') === true ||
-		connection.lastErrorCode === 'http_429'
-	);
-}
+const sharedBackoff = sql`coalesce(${googleHealthConnection.lastErrorCode} ~ ${SHARED_ERROR.source}, false)`;
 
 /** Thrown when another worker or a lifecycle change took ownership of the work. */
 class LostOwnershipError extends Error {}
@@ -88,65 +77,18 @@ export interface SyncDeps {
 	budgetMs?: number;
 }
 
-function safeErrorCode(code: string): string {
-	return /^[a-z0-9_.-]{1,80}$/.test(code) ? code : 'sync_error';
-}
-
-function isValidDate(value: string): boolean {
-	if (!ISO_DATE.test(value)) return false;
-	const date = new Date(`${value}T00:00:00Z`);
-	return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
-
-function isPhysical(value: string): boolean {
-	const match =
-		/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-](\d{2}):(\d{2}))$/.exec(
-			value
-		);
-	return (
-		match !== null &&
-		isValidDate(match[1]) &&
-		Number(match[2]) <= 23 &&
-		Number(match[3]) <= 59 &&
-		Number(match[4]) <= 59 &&
-		Number(match[5] ?? 0) <= 23 &&
-		Number(match[6] ?? 0) <= 59 &&
-		Number.isFinite(Date.parse(value))
-	);
-}
-
-function isCivil(value: string): boolean {
-	const match = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?)?$/.exec(value);
-	return (
-		match !== null &&
-		isValidDate(match[1]) &&
-		Number(match[2] ?? 0) <= 23 &&
-		Number(match[3] ?? 0) <= 59 &&
-		Number(match[4] ?? 0) <= 59
-	);
-}
-
-function addDays(value: string, days: number): string {
-	if (!isValidDate(value) || !Number.isInteger(days)) throw new Error('invalid civil date');
-	const date = new Date(`${value}T00:00:00Z`);
-	date.setUTCDate(date.getUTCDate() + days);
-	return date.toISOString().slice(0, 10);
-}
-
 function minDate(left: string, right: string): string {
 	return left < right ? left : right;
 }
 
 function currentExclusiveCivilDate(): string {
-	return addDays(new Date().toISOString().slice(0, 10), 1);
+	return addDays(utcDate(Date.now()), 1);
 }
 
 /** Capped exponential backoff with ±20 % jitter. */
-export function computeRetryDelayMs(attempt: number, random: () => number = Math.random): number {
-	const safeAttempt = Number.isInteger(attempt) && attempt >= 0 ? Math.min(attempt, 30) : 0;
-	const base = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** safeAttempt);
-	const sample = Math.min(1, Math.max(0, random()));
-	return Math.floor(base * (0.8 + sample * 0.4));
+function computeRetryDelayMs(attempt: number): number {
+	const base = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt);
+	return Math.floor(base * (0.8 + Math.random() * 0.4));
 }
 
 function pageSizeFor(dataType: string): number {
@@ -166,25 +108,14 @@ function timeFilterFor(
 	) {
 		return undefined;
 	}
-	const physical = definition.filterStrategies.physical;
-	if (physical !== undefined && isPhysical(cursor.windowStart) && isPhysical(cursor.windowEnd)) {
-		return {
-			axis: 'physical',
-			field: physical.field,
-			comparison: physical.comparison,
-			start: cursor.windowStart,
-			...(physical.comparison === 'closedOpen' ? { end: cursor.windowEnd } : {})
-		};
+	const { physical, civil } = definition.filterStrategies;
+	const { windowStart: start, windowEnd: end } = cursor;
+	const isPhysical = (value: string) => canonicalPhysicalCoverageKey(value) !== undefined;
+	if (physical !== undefined && isPhysical(start) && isPhysical(end)) {
+		return { ...physical, start, ...(physical.comparison === 'closedOpen' ? { end } : {}) };
 	}
-	const civil = definition.filterStrategies.civil;
-	if (civil !== undefined && isCivil(cursor.windowStart) && isCivil(cursor.windowEnd)) {
-		return {
-			axis: 'civil',
-			field: civil.field,
-			comparison: civil.comparison,
-			start: cursor.windowStart,
-			...(civil.comparison === 'closedOpen' ? { end: cursor.windowEnd } : {})
-		};
+	if (civil !== undefined && isCivilTime(start) && isCivilTime(end)) {
+		return { ...civil, start, ...(civil.comparison === 'closedOpen' ? { end } : {}) };
 	}
 	// Bounds from a different clock must never be coerced into a filter.
 	return undefined;
@@ -231,8 +162,7 @@ function coveredRangeFor(
 	if (
 		cursor.mode !== 'incremental' ||
 		definition.readMode !== 'reconcile' ||
-		filter?.comparison !== 'closedOpen' ||
-		filter.end === undefined
+		filter?.end === undefined
 	) {
 		return undefined;
 	}
@@ -286,7 +216,7 @@ async function claimNextCursor(db: Database, connectionId: string): Promise<Clai
 			.for('update');
 		if (connection === undefined || !SYNCABLE_STATUSES.has(connection.status)) return null;
 		if (
-			hasSharedBackoff(connection) &&
+			SHARED_ERROR.test(connection.lastErrorCode ?? '') &&
 			connection.nextRetryAt !== null &&
 			connection.nextRetryAt.getTime() > Date.now()
 		)
@@ -407,7 +337,7 @@ async function replaceTokenEnvelope(
 		.update(googleHealthConnection)
 		.set({
 			...replacement,
-			...(grantedScopes === undefined ? {} : { grantedScopes: [...new Set(grantedScopes)] })
+			...(grantedScopes === undefined ? {} : { grantedScopes: [...grantedScopes] })
 		})
 		.where(
 			and(
@@ -454,7 +384,7 @@ async function obtainAccessToken(deps: SyncDeps, claim: Claim): Promise<AccessTo
 	claim.connection = {
 		...claim.connection,
 		...replacement,
-		grantedScopes: [...new Set(tokens.grantedScopes)]
+		grantedScopes: tokens.grantedScopes
 	};
 	return {
 		token: tokens.accessToken,
@@ -503,7 +433,7 @@ async function commitPage(
 			userId: connection.userId,
 			generation: connection.generation
 		};
-		const applied = await applyPoints(tx, owner, definition.dataType, page.points, epoch);
+		const applied = await applyPoints(tx, owner, page.points, epoch);
 		const hadMalformed = cursor.hadMalformed || page.malformed > 0;
 		const unitEnds = page.completion.nextPageToken === undefined;
 		let deleted = 0;
@@ -650,10 +580,7 @@ async function scheduleRetry(
 			.set({
 				status: 'delayed',
 				lastAttemptAt: new Date(),
-				lastErrorCode:
-					sharedScope === undefined
-						? safeErrorCode(errorCode)
-						: `${sharedScope}_${safeErrorCode(errorCode)}`,
+				lastErrorCode: sharedScope === undefined ? errorCode : `${sharedScope}_${errorCode}`,
 				lastErrorMessage: 'Google Health is temporarily unavailable',
 				nextRetryAt: retryAt
 			})
@@ -662,7 +589,7 @@ async function scheduleRetry(
 			tx,
 			claim.runId,
 			'failed',
-			safeErrorCode(errorCode),
+			errorCode,
 			'Google Health is temporarily unavailable'
 		);
 	});
@@ -680,7 +607,6 @@ async function failCursor(
 ): Promise<void> {
 	await db.transaction(async (tx) => {
 		const { connection, cursor } = await lockOwnership(tx, claim);
-		const code = safeErrorCode(errorCode);
 		const message = actionRequired
 			? 'Google Health access needs to be renewed'
 			: 'Google Health synchronization failed';
@@ -701,12 +627,12 @@ async function failCursor(
 						: 'backfilling',
 				backfillCompletedTypes: completed,
 				lastAttemptAt: new Date(),
-				lastErrorCode: code,
+				lastErrorCode: errorCode,
 				lastErrorMessage: message,
 				nextRetryAt: null
 			})
 			.where(eq(googleHealthConnection.id, connection.id));
-		await finishRun(tx, claim.runId, 'failed', code, message);
+		await finishRun(tx, claim.runId, 'failed', errorCode, message);
 	});
 }
 
@@ -759,7 +685,7 @@ async function processCursor(
 			if (definition.readMode === 'dailyRollUp') {
 				const terminal = currentExclusiveCivilDate();
 				const start = cursor.windowStart ?? FIRST_ROLLUP_DATE;
-				if (!isValidDate(start) || start >= terminal) {
+				if (parseCivilDate(start) === null || start >= terminal) {
 					await commitPage(deps.db, claim, definition, {
 						fetched: 0,
 						points: [],
@@ -833,6 +759,11 @@ async function processCursor(
 			if (isTransientDatabaseError(error)) {
 				await scheduleRetry(deps.db, claim, 'database_conflict');
 				return 'next';
+			}
+			if (!(error instanceof GoogleHealthError)) {
+				console.error(
+					`[google-health] ${claim.cursor.dataType} sync failed: ${failureLabel(error)}`
+				);
 			}
 			const actionRequired =
 				error instanceof GoogleHealthError &&

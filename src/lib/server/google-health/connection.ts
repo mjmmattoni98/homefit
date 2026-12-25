@@ -28,18 +28,17 @@ const OAUTH_STATE_LIFETIME_MS = 10 * 60 * 1000;
 const STATE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const IMPORTABLE_SCOPES = new Set(METRIC_DEFINITIONS.map((definition) => definition.scope));
 const DELETE_BATCH_SIZE = 5_000;
+/** Error codes that pause the whole connection instead of one metric. Also used as SQL. */
+export const SHARED_ERROR = /^(token_refresh|rate_limit)_/;
 
 type ConnectionRow = typeof googleHealthConnection.$inferSelect;
 
 export interface ConnectionStatusView {
 	status: ConnectionStatus;
-	grantedScopes: string[];
 	backfillTotalTypes: number;
 	backfillCompletedTypes: number;
 	lastSuccessfulSyncAt?: number;
-	lastErrorCode?: string;
 	nextRetryAt?: number;
-	disconnectedAt?: number;
 	syncIssues: SyncIssue[];
 	sharedRetryAt?: number;
 }
@@ -60,30 +59,15 @@ function flowError(code: string): GoogleHealthError {
 export function storedTokenEnvelope(connection: ConnectionRow): EncryptedTokenEnvelope | null {
 	const { encryptedRefreshToken, tokenNonce, tokenTag, tokenKeyVersion } = connection;
 	if (
-		encryptedRefreshToken === null &&
-		tokenNonce === null &&
-		tokenTag === null &&
-		tokenKeyVersion === null
-	) {
-		return null;
-	}
-	if (
 		encryptedRefreshToken === null ||
 		tokenNonce === null ||
 		tokenTag === null ||
 		tokenKeyVersion === null
 	) {
-		throw new Error('Incomplete Google Health token envelope');
+		return null;
 	}
 	return { encryptedRefreshToken, tokenNonce, tokenTag, tokenKeyVersion };
 }
-
-const CLEARED_TOKEN = {
-	encryptedRefreshToken: null,
-	tokenNonce: null,
-	tokenTag: null,
-	tokenKeyVersion: null
-} as const;
 
 async function connectionForUpdate(tx: Executor, userId: string): Promise<ConnectionRow | null> {
 	const [connection] = await tx
@@ -142,14 +126,11 @@ export async function getConnectionStatus(
 		SYNCABLE_STATUSES.has(connection.status) && syncIssues.some((issue) => issue.status === 'retry')
 			? 'delayed'
 			: connection.status;
-	const sharedRetryAt = /^(token_refresh_|rate_limit_|http_429$)/.test(
-		connection.lastErrorCode ?? ''
-	)
+	const sharedRetryAt = SHARED_ERROR.test(connection.lastErrorCode ?? '')
 		? ms(connection.nextRetryAt)
 		: undefined;
 	return {
 		status,
-		grantedScopes: connection.grantedScopes,
 		backfillTotalTypes: connection.backfillTotalTypes,
 		backfillCompletedTypes: Math.max(
 			0,
@@ -157,10 +138,7 @@ export async function getConnectionStatus(
 				syncIssues.filter((issue) => issue.mode === 'backfill' && issue.status === 'failed').length
 		),
 		lastSuccessfulSyncAt: ms(connection.lastSuccessfulSyncAt),
-		lastErrorCode:
-			connection.lastErrorCode?.replace(/^(token_refresh|rate_limit)_/, '') ?? undefined,
 		nextRetryAt: sharedRetryAt ?? retryAt ?? ms(connection.nextRetryAt),
-		disconnectedAt: ms(connection.disconnectedAt),
 		syncIssues,
 		sharedRetryAt
 	};
@@ -233,7 +211,6 @@ export async function completeConnection(
 		redirectUri: config.redirectUri
 	});
 	if (tokens.refreshToken === undefined) throw flowError('missing_refresh_token');
-	if (tokens.grantedScopes.length === 0) throw flowError('invalid_granted_scopes');
 	if (!tokens.grantedScopes.some((scope) => IMPORTABLE_SCOPES.has(scope))) {
 		throw flowError('no_importable_scopes');
 	}
@@ -244,7 +221,7 @@ export async function completeConnection(
 		config.keyring.activeKey,
 		config.keyring.activeVersion
 	);
-	const grantedScopes = [...new Set(tokens.grantedScopes)];
+	const { grantedScopes } = tokens;
 
 	try {
 		return await db.transaction(async (tx) => {
@@ -254,16 +231,13 @@ export async function completeConnection(
 				.where(eq(googleHealthOAuthState.id, oauthState.id))
 				.returning({ id: googleHealthOAuthState.id });
 			if (claimed === undefined) {
-				throw new Error('Google Health authorization was cancelled');
+				throw flowError('connection_lifecycle_changed');
 			}
 			if (
 				(existing?.id ?? null) !== oauthState.expectedConnectionId ||
 				(existing?.generation ?? null) !== oauthState.expectedGeneration
 			) {
-				throw new Error('Google Health connection changed during authorization');
-			}
-			if (existing?.status === 'deleting') {
-				throw new Error('Google Health data deletion is in progress');
+				throw flowError('connection_lifecycle_changed');
 			}
 			const generation = (existing?.generation ?? 0) + 1;
 			const values = {
@@ -305,9 +279,9 @@ export async function completeConnection(
 				.where(eq(googleHealthConnection.id, connectionId));
 			return { connectionId };
 		});
-	} catch {
+	} catch (error) {
 		await revokeEnvelope(config, oauthState.userId, envelope);
-		throw flowError('connection_lifecycle_changed');
+		throw error;
 	}
 }
 
@@ -377,6 +351,31 @@ async function failRunningRuns(
 		);
 }
 
+/** Ends the generation and clears the credential, which is returned so it can be revoked. */
+async function invalidateConnection(
+	tx: Executor,
+	connection: ConnectionRow,
+	status: 'disconnected' | 'deleting'
+): Promise<EncryptedTokenEnvelope | null> {
+	await failRunningRuns(tx, connection.id, status);
+	await tx
+		.update(googleHealthConnection)
+		.set({
+			status,
+			generation: connection.generation + 1,
+			encryptedRefreshToken: null,
+			tokenNonce: null,
+			tokenTag: null,
+			tokenKeyVersion: null,
+			lastErrorCode: null,
+			lastErrorMessage: null,
+			nextRetryAt: null,
+			disconnectedAt: new Date()
+		})
+		.where(eq(googleHealthConnection.id, connection.id));
+	return storedTokenEnvelope(connection);
+}
+
 /**
  * Stops synchronization and removes the usable credential while retaining imported data.
  * Remote revocation is best effort: local invalidation is authoritative.
@@ -392,20 +391,7 @@ export async function disconnect(
 		if (connection.status === 'deleting')
 			throw new Error('Google Health data deletion is in progress');
 		if (connection.status === 'disconnected') return null;
-		await failRunningRuns(tx, connection.id, 'disconnected');
-		await tx
-			.update(googleHealthConnection)
-			.set({
-				status: 'disconnected',
-				generation: connection.generation + 1,
-				...CLEARED_TOKEN,
-				lastErrorCode: null,
-				lastErrorMessage: null,
-				nextRetryAt: null,
-				disconnectedAt: new Date()
-			})
-			.where(eq(googleHealthConnection.id, connection.id));
-		return storedTokenEnvelope(connection);
+		return await invalidateConnection(tx, connection, 'disconnected');
 	});
 	if (envelope !== null) await revokeEnvelope(config, userId, envelope);
 }
@@ -428,23 +414,10 @@ export async function beginDeletion(
 		if (connection.status === 'deleting') {
 			return { connectionId: connection.id, generation: connection.generation, envelope: null };
 		}
-		await failRunningRuns(tx, connection.id, 'deleting');
-		await tx
-			.update(googleHealthConnection)
-			.set({
-				status: 'deleting',
-				generation: connection.generation + 1,
-				...CLEARED_TOKEN,
-				lastErrorCode: null,
-				lastErrorMessage: null,
-				nextRetryAt: null,
-				disconnectedAt: new Date()
-			})
-			.where(eq(googleHealthConnection.id, connection.id));
 		return {
 			connectionId: connection.id,
 			generation: connection.generation + 1,
-			envelope: storedTokenEnvelope(connection)
+			envelope: await invalidateConnection(tx, connection, 'deleting')
 		};
 	});
 	if (envelope !== null) await revokeEnvelope(config, userId, envelope);

@@ -88,7 +88,6 @@ function toRow(owner: PointOwner, point: NormalizedHealthPoint, seenEpoch: numbe
 export async function applyPoints(
 	tx: Executor,
 	owner: PointOwner,
-	dataType: string,
 	points: readonly NormalizedHealthPoint[],
 	seenEpoch: number
 ): Promise<ApplyPointsResult> {
@@ -98,13 +97,8 @@ export async function applyPoints(
 		skipped: 0,
 		affectedDates: new Set()
 	};
-	const definition = getMetricDefinition(dataType);
-	if (definition === null) throw new Error('unsupported Google Health data type');
 	const byKey = new Map<string, NormalizedHealthPoint>();
 	for (const point of points) {
-		if (point.dataType !== dataType || point.category !== definition.category) {
-			throw new Error('Google Health point does not match its data type');
-		}
 		if (byKey.has(point.recordKey)) result.skipped += 1;
 		byKey.set(point.recordKey, point);
 	}
@@ -146,8 +140,6 @@ export async function applyPoints(
 			.select({
 				id: healthDataPoint.id,
 				recordKey: healthDataPoint.recordKey,
-				connectionId: healthDataPoint.connectionId,
-				dataType: healthDataPoint.dataType,
 				localDate: healthDataPoint.localDate,
 				payloadDigest: healthDataPoint.payloadDigest,
 				seenEpoch: healthDataPoint.seenEpoch
@@ -171,9 +163,6 @@ export async function applyPoints(
 				result.inserted += 1;
 				result.affectedDates.add(point.localDate);
 				continue;
-			}
-			if (current.connectionId !== owner.connectionId || current.dataType !== dataType) {
-				throw new Error('Google Health record key ownership conflict');
 			}
 			if (current.seenEpoch > seenEpoch) {
 				result.skipped += 1;

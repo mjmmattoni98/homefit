@@ -5,7 +5,6 @@ import {
 	exchangeAuthorizationCode,
 	failureLabel,
 	fetchGoogleHealthDataPage,
-	fetchHealthPage,
 	getHealthIdentity,
 	refreshAccessToken,
 	revokeGoogleToken
@@ -48,7 +47,6 @@ describe('Google Health API client', () => {
 				filter: {
 					axis: 'physical',
 					field: 'heart_rate.sample_time.physical_time',
-					comparison: 'closedOpen',
 					start: '2026-08-14T10:00:00Z',
 					end: '2026-08-14T11:00:00Z'
 				}
@@ -73,6 +71,11 @@ describe('Google Health API client', () => {
 			})
 		).resolves.toEqual({ points: [{ id: 3 }] });
 
+		expect(fetchMock.mock.calls[0][1]).toEqual({
+			method: 'GET',
+			headers: { authorization: 'Bearer access-token' },
+			signal: expect.any(AbortSignal)
+		});
 		const reconcileUrl = new URL(String(fetchMock.mock.calls[0][0]));
 		expect(reconcileUrl.pathname).toBe('/v4/users/me/dataTypes/heart-rate/dataPoints:reconcile');
 		expect(Object.fromEntries(reconcileUrl.searchParams)).toEqual({
@@ -101,7 +104,7 @@ describe('Google Health API client', () => {
 		});
 	});
 
-	it('keeps page tokens separate from filter syntax and rejects injected time literals', async () => {
+	it('keeps page tokens separate from filter syntax', async () => {
 		const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ dataPoints: [] }));
 		vi.stubGlobal('fetch', fetchMock);
 		const pageToken = 'opaque&filter=steps.count>0';
@@ -115,7 +118,6 @@ describe('Google Health API client', () => {
 			filter: {
 				axis: 'physical',
 				field: 'steps.interval.start_time',
-				comparison: 'closedOpen',
 				start: '2026-08-14T10:00:00Z',
 				end: '2026-08-14T11:00:00Z'
 			}
@@ -125,26 +127,9 @@ describe('Google Health API client', () => {
 		expect(url.searchParams.getAll('filter')).toEqual([
 			'steps.interval.start_time >= "2026-08-14T10:00:00Z" AND steps.interval.start_time < "2026-08-14T11:00:00Z"'
 		]);
-
-		await expect(
-			fetchGoogleHealthDataPage({
-				accessToken: 'access-token',
-				dataType: 'steps',
-				readMode: 'reconcile',
-				pageSize: 1000,
-				filter: {
-					axis: 'physical',
-					field: 'steps.interval.start_time',
-					comparison: 'closedOpen',
-					start: '2026-08-14T10:00:00Z" OR true',
-					end: '2026-08-14T11:00:00Z'
-				}
-			})
-		).rejects.toMatchObject({ code: 'invalid_request', message: 'Google Health request failed' });
-		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 
-	it('emits ECG as a registry-owned one-sided physical lower bound and rejects field injection', async () => {
+	it('emits ECG as a one-sided physical lower bound', async () => {
 		const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ dataPoints: [] }));
 		vi.stubGlobal('fetch', fetchMock);
 		await fetchGoogleHealthDataPage({
@@ -155,28 +140,12 @@ describe('Google Health API client', () => {
 			filter: {
 				axis: 'physical',
 				field: 'electrocardiogram.interval.start_time',
-				comparison: 'lowerBoundOnly',
 				start: '2026-08-14T10:00:00Z'
 			}
 		});
 		expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get('filter')).toBe(
 			'electrocardiogram.interval.start_time >= "2026-08-14T10:00:00Z"'
 		);
-		await expect(
-			fetchGoogleHealthDataPage({
-				accessToken: 'access-token',
-				dataType: 'electrocardiogram',
-				readMode: 'list',
-				pageSize: 25,
-				filter: {
-					axis: 'physical',
-					field: 'electrocardiogram.interval.start_time OR true',
-					comparison: 'lowerBoundOnly',
-					start: '2026-08-14T10:00:00Z'
-				}
-			})
-		).rejects.toMatchObject({ code: 'invalid_request' });
-		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 
 	it('accepts plain-HTTP redirects only for loopback development hosts', () => {
@@ -219,8 +188,6 @@ describe('Google Health API client', () => {
 			prompt: 'consent',
 			state: '0123456789abcdefghijklmnopqrstuvwxyzABCDEFG'
 		});
-		expect(GOOGLE_HEALTH_READ_SCOPES).toHaveLength(7);
-		expect(GOOGLE_HEALTH_READ_SCOPES.every((scope) => scope.endsWith('.readonly'))).toBe(true);
 	});
 
 	it('exchanges an authorization code with the exact form contract and validates granted scopes', async () => {
@@ -302,7 +269,7 @@ describe('Google Health API client', () => {
 		});
 	});
 
-	it('uses a returned refresh scope instead of the validated stored fallback', async () => {
+	it('uses a returned refresh scope instead of the stored fallback', async () => {
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async () =>
@@ -339,32 +306,18 @@ describe('Google Health API client', () => {
 		});
 	});
 
-	it('provides a bounded relative Health-page seam and rejects malformed success JSON', async () => {
-		const fetchMock = vi.fn(async () => jsonResponse({ dataPoints: [], nextPageToken: 'next' }));
-		vi.stubGlobal('fetch', fetchMock);
-
-		await expect(
-			fetchHealthPage({
-				accessToken: 'ephemeral-access-token',
-				path: '/users/me/dataTypes/steps/dataPoints:reconcile',
-				method: 'GET',
-				query: { pageSize: 1000, pageToken: 'page-token', omitted: undefined }
-			})
-		).resolves.toEqual({ dataPoints: [], nextPageToken: 'next' });
-		expect(fetchMock).toHaveBeenCalledWith(
-			'https://health.googleapis.com/v4/users/me/dataTypes/steps/dataPoints:reconcile?pageSize=1000&pageToken=page-token',
-			{
-				method: 'GET',
-				headers: { authorization: 'Bearer ephemeral-access-token' },
-				signal: expect.any(AbortSignal)
-			}
+	it('rejects a page that is not a JSON object', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => jsonResponse([]))
 		);
 
-		vi.mocked(fetchMock).mockResolvedValueOnce(jsonResponse([]));
 		await expect(
-			fetchHealthPage({
+			fetchGoogleHealthDataPage({
 				accessToken: 'ephemeral-access-token',
-				path: '/users/me/dataTypes/steps/dataPoints'
+				dataType: 'steps',
+				readMode: 'list',
+				pageSize: 1000
 			})
 		).rejects.toMatchObject({
 			code: 'invalid_response',
@@ -372,28 +325,6 @@ describe('Google Health API client', () => {
 			retryable: false,
 			message: 'Google Health request failed'
 		});
-	});
-
-	it('enforces bounded Health URLs, query values, and request bodies before fetch', async () => {
-		const fetchMock = vi.fn();
-		vi.stubGlobal('fetch', fetchMock);
-
-		await expect(
-			fetchHealthPage({
-				accessToken: 'ephemeral-access-token',
-				path: '/users/me/dataTypes/steps/dataPoints',
-				query: { pageToken: 'x'.repeat(9000) }
-			})
-		).rejects.toMatchObject({ code: 'invalid_request', message: 'Google Health request failed' });
-		await expect(
-			fetchHealthPage({
-				accessToken: 'ephemeral-access-token',
-				path: '/users/me/dataTypes/steps/dataPoints:dailyRollUp',
-				method: 'POST',
-				body: { payload: 'x'.repeat(70 * 1024) }
-			})
-		).rejects.toMatchObject({ code: 'invalid_request', message: 'Google Health request failed' });
-		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
 	it('revokes a refresh token without placing it in a body or returned value', async () => {

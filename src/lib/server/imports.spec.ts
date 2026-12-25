@@ -231,7 +231,6 @@ describe('sleep imports', () => {
 		await applyPoints(
 			db,
 			{ connectionId: connection.id, userId: owner, generation: 1 },
-			'sleep',
 			[point],
 			1
 		);

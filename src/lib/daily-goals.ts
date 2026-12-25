@@ -17,6 +17,18 @@ export const QUICK_AMOUNTS: Record<GoalUnit, readonly number[]> = {
 
 /** Largest target or single entry, in the goal's unit. */
 export const MAX_AMOUNT = 10_000;
+
+/** Whether `name` can name a goal: 1 to 100 characters, not counting spaces around it. */
+export function isGoalName(name: string): boolean {
+	const { length } = name.trim();
+	return length >= 1 && length <= 100;
+}
+
+/** Whether `value` can be a target or an entry. */
+export function isAmount(value: number | null): value is number {
+	return value !== null && Number.isInteger(value) && value >= 1 && value <= MAX_AMOUNT;
+}
+
 /** Walking speed is stored in tenths of a km/h, from 0.1 to 20. */
 export const MIN_SPEED_KMH = 0.1;
 export const MAX_SPEED_KMH = 20;

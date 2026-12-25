@@ -11,14 +11,13 @@
 <script lang="ts">
 	import { toggleColorScheme } from '#lib/components/color-scheme-toggle.js';
 	import * as Command from '#lib/components/ui/command/index.js';
+	import { LOCALE_NAMES } from '#lib/locale-names.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale, locales, setLocale } from '#lib/paraglide/runtime.js';
 	import LanguagesIcon from '@lucide/svelte/icons/languages';
 	import SunMoonIcon from '@lucide/svelte/icons/sun-moon';
 
 	let { open = $bindable(false), pages }: { open?: boolean; pages: PaletteItem[] } = $props();
-
-	const NAMES: Record<string, string> = { en: 'English', es: 'Español' };
 
 	function run(action: () => void): void {
 		open = false;
@@ -54,7 +53,7 @@
 				{m.theme_toggle()}
 			</Command.Item>
 			{#each locales.filter((locale) => locale !== getLocale()) as locale (locale)}
-				{@const label = m.command_language({ language: NAMES[locale] ?? locale })}
+				{@const label = m.command_language({ language: LOCALE_NAMES[locale] })}
 				<Command.Item value={label} onSelect={() => run(() => setLocale(locale))}>
 					<LanguagesIcon />
 					{label}

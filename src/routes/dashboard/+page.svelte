@@ -41,7 +41,7 @@
 		type SleepFactorTarget
 	} from '#lib/overview.js';
 	import { compareSleepSources } from '#lib/sleep-sources.js';
-	import { browserTimeZone, rememberTimeZone } from '#lib/time-zone.js';
+	import { adoptBrowserTimeZone } from '#lib/time-zone.js';
 	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 
 	// Comparing nights with and without a factor needs a fair number of them; shorter periods use
@@ -70,17 +70,12 @@
 			(dashboard?.trainingDays.length ?? 0) > 0
 	);
 
-	// The server dates days in the time zone from a cookie. On the first visit (or after
-	// travelling) it is told the browser's time zone and asked again, once per page.
+	// Checked once per page.
 	let timeZoneChecked = false;
 	$effect(() => {
 		if (dashboard === undefined || timeZoneChecked) return;
 		timeZoneChecked = true;
-		const timeZone = browserTimeZone();
-		if (dashboard.timeZone !== timeZone) {
-			rememberTimeZone(timeZone);
-			void dashboardQuery?.refresh();
-		}
+		if (adoptBrowserTimeZone(dashboard.timeZone)) void dashboardQuery?.refresh();
 	});
 
 	let period = $state<Period>(30);

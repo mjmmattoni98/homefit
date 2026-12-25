@@ -22,7 +22,7 @@
 	import { dayFromNumber, dayNumber, dayToDate } from '#lib/days.js';
 	import { formatDate, formatNumber } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { browserTimeZone, rememberTimeZone } from '#lib/time-zone.js';
+	import { adoptBrowserTimeZone } from '#lib/time-zone.js';
 	import { cn } from '#lib/utils.js';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
@@ -55,9 +55,7 @@
 	$effect(() => {
 		if (goalDay === undefined || timeZoneChecked) return;
 		timeZoneChecked = true;
-		const timeZone = browserTimeZone();
-		if (goalDay.timeZone !== timeZone) {
-			rememberTimeZone(timeZone);
+		if (adoptBrowserTimeZone(goalDay.timeZone)) {
 			void dayQuery?.refresh();
 			void historyQuery?.refresh();
 			void settingsQuery?.refresh();
@@ -113,6 +111,20 @@
 	<title>{m.goals_page_title()}: {m.app_name()}</title>
 </svelte:head>
 
+{#snippet suggestions(margin: string)}
+	{#if isToday}
+		<div class="{margin} empty:hidden">
+			<AiInsightCard
+				kind="goals"
+				subject=""
+				title={m.ai_goals_title()}
+				description={m.ai_goals_description()}
+				action={m.ai_goals_action()}
+			/>
+		</div>
+	{/if}
+{/snippet}
+
 {#if hasError}
 	<Notice title={m.data_error_title()} description={m.data_error_description()}>
 		<a href={dayHref()} class={buttonVariants({ variant: 'outline' })}>
@@ -132,17 +144,7 @@
 	<Notice icon={TargetIcon} title={m.goals_empty_title()} description={m.goals_empty_desc()}>
 		<Button onclick={() => (manageOpen = true)}>{m.goals_empty_cta()}</Button>
 	</Notice>
-	{#if isToday}
-		<div class="mt-8 empty:hidden">
-			<AiInsightCard
-				kind="goals"
-				subject=""
-				title={m.ai_goals_title()}
-				description={m.ai_goals_description()}
-				action={m.ai_goals_action()}
-			/>
-		</div>
-	{/if}
+	{@render suggestions('mt-8')}
 {:else}
 	{@const previous = dayFromNumber(dayNumber(goalDay.day) - 1)}
 	{@const next = dayFromNumber(dayNumber(goalDay.day) + 1)}
@@ -211,17 +213,7 @@
 	</section>
 
 	<!-- Logging comes first; suggestions follow the goals. -->
-	{#if isToday}
-		<div class="mt-14 empty:hidden">
-			<AiInsightCard
-				kind="goals"
-				subject=""
-				title={m.ai_goals_title()}
-				description={m.ai_goals_description()}
-				action={m.ai_goals_action()}
-			/>
-		</div>
-	{/if}
+	{@render suggestions('mt-14')}
 
 	<section
 		class="mt-16 grid gap-10 border-t border-rule pt-8 lg:grid-cols-[auto_minmax(0,1fr)]"

@@ -111,7 +111,7 @@ export function metricColor(category: HealthCategory | undefined): string {
 }
 
 /** Whether a metric is a daily total, drawn as bars from zero, rather than a level. */
-export function drawsBars(aggregation: HealthAggregation): boolean {
+export function drawsBars(aggregation: HealthMetric['aggregation']): boolean {
 	return aggregation === 'sum' || aggregation === 'duration';
 }
 

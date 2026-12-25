@@ -17,26 +17,18 @@
 		current: 'overview' | 'metrics' | HealthCategory | null;
 	} = $props();
 
-	const categories = getCategories();
+	const categoriesQuery = getCategories();
+	const tabs = $derived([
+		{ key: 'overview', href: resolve('/dashboard/health'), label: m.nav_overview() },
+		...(categoriesQuery.current ?? []).map(({ category, count }) => ({
+			key: category,
+			href: resolve('/dashboard/health/[category]', { category }),
+			label: categoryLabel(category),
+			count
+		})),
+		{ key: 'metrics', href: resolve('/dashboard/health/metrics'), label: m.nav_all_metrics() }
+	]);
 </script>
-
-{#snippet tab(href: string, label: string, active: boolean, count?: number)}
-	<li>
-		<a
-			{href}
-			aria-current={active ? 'page' : undefined}
-			class={cn(
-				'flex h-10 items-center px-3 text-[0.9375rem] font-medium whitespace-nowrap text-ink-3 transition-colors duration-(--dur-micro) hover:text-foreground focus-visible:-outline-offset-2',
-				active && 'text-foreground shadow-[inset_0_-2px_0_var(--color-sun)]'
-			)}
-		>
-			{label}
-			{#if count !== undefined}
-				<span class="ml-1.5 text-sm font-normal text-ink-3">{count}</span>
-			{/if}
-		</a>
-	</li>
-{/snippet}
 
 <!-- The title of a Health page and the tabs that lead to the others. -->
 <div
@@ -50,21 +42,24 @@
 	</div>
 	<nav aria-label={m.nav_health()} class="-mx-4 min-w-0 overflow-x-auto px-4 md:mx-0 md:px-0">
 		<ul class="flex w-max shadow-[inset_0_-1px_0_var(--color-rule)]">
-			{@render tab(resolve('/dashboard/health'), m.nav_overview(), current === 'overview')}
-			{#each categories.current ?? [] as { category, count } (category)}
-				{@render tab(
-					resolve('/dashboard/health/[category]', { category }),
-					categoryLabel(category),
-					current === category,
-					// Only the overview says how many metrics each category holds.
-					current === 'overview' ? count : undefined
-				)}
+			{#each tabs as tab (tab.key)}
+				<li>
+					<a
+						href={tab.href}
+						aria-current={tab.key === current ? 'page' : undefined}
+						class={cn(
+							'flex h-10 items-center px-3 text-[0.9375rem] font-medium whitespace-nowrap text-ink-3 transition-colors duration-(--dur-micro) hover:text-foreground focus-visible:-outline-offset-2',
+							tab.key === current && 'text-foreground shadow-[inset_0_-2px_0_var(--color-sun)]'
+						)}
+					>
+						{tab.label}
+						<!-- Only the overview says how many metrics each category holds. -->
+						{#if current === 'overview' && 'count' in tab}
+							<span class="ml-1.5 text-sm font-normal text-ink-3">{tab.count}</span>
+						{/if}
+					</a>
+				</li>
 			{/each}
-			{@render tab(
-				resolve('/dashboard/health/metrics'),
-				m.nav_all_metrics(),
-				current === 'metrics'
-			)}
 		</ul>
 	</nav>
 </div>

@@ -1,5 +1,12 @@
 import * as v from 'valibot';
-import { parseDelimited, toLocalTimestamp, toNumber, toPercent } from './parse';
+import {
+	emptyToUndefined,
+	isBlank,
+	parseDelimited,
+	toLocalTimestamp,
+	toNumber,
+	toPercent
+} from './parse';
 import { sleepRecordSchema, type ParsedSleepRecord } from './sleep-schema';
 
 export interface SleepCsvResult {
@@ -27,11 +34,6 @@ const HEADER_MAP = {
 	mood: 'mood'
 } as const;
 
-function emptyToUndefined(value: string | undefined): string | undefined {
-	const trimmed = value?.trim();
-	return trimmed || undefined;
-}
-
 /**
  * Parses a Sleep Cycle CSV export (semicolon separated, first row headers).
  * Keeps valid records and reports invalid rows so one bad night cannot block the export.
@@ -55,26 +57,19 @@ export function parseSleepCsv(text: string, timeZone = 'UTC'): SleepCsvResult {
 	const at = (row: string[], i: number) => (i === -1 ? undefined : row[i]);
 
 	for (const [index, row] of rows.slice(1).entries()) {
-		const wentToBed = toLocalTimestamp(at(row, idx.wentToBed), timeZone);
-		const wokeUp = toLocalTimestamp(at(row, idx.wokeUp), timeZone);
-		const sleepQuality = toPercent(at(row, idx.sleepQuality));
-		if (wentToBed == null || wokeUp == null || sleepQuality == null) {
-			invalidRows.push(index + 2);
-			continue;
-		}
 		let invalidNumber = false;
 		const numberAt = (column: number, parse = toNumber) => {
-			const raw = at(row, column)?.trim();
+			const raw = at(row, column);
 			const value = parse(raw);
-			if (raw && raw !== '—' && raw !== '-' && value === undefined) invalidNumber = true;
+			if (value === undefined && !isBlank(raw)) invalidNumber = true;
 			return value;
 		};
 
 		const notesRaw = emptyToUndefined(at(row, idx.notes));
 		const parsed = v.safeParse(sleepRecordSchema, {
-			wentToBed,
-			wokeUp,
-			sleepQuality,
+			wentToBed: toLocalTimestamp(at(row, idx.wentToBed), timeZone),
+			wokeUp: toLocalTimestamp(at(row, idx.wokeUp), timeZone),
+			sleepQuality: toPercent(at(row, idx.sleepQuality)),
 			timeInBedSeconds: numberAt(idx.timeInBed) ?? 0,
 			timeAsleepSeconds: numberAt(idx.timeAsleep) ?? 0,
 			asleepAfterSeconds: numberAt(idx.asleepAfter) ?? 0,

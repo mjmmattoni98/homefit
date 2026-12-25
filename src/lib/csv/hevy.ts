@@ -5,7 +5,7 @@ import {
 	workoutSetSchema,
 	type ParsedWorkout
 } from './hevy-schema';
-import { parseDelimited, toLocalTimestamp, toNumber } from './parse';
+import { emptyToUndefined, isBlank, parseDelimited, toLocalTimestamp, toNumber } from './parse';
 
 const MONTHS: Record<string, number> = {
 	ene: 0,
@@ -58,11 +58,6 @@ function toHevyTimestamp(value: string | undefined, timeZone: string): number | 
 	);
 }
 
-function emptyToUndefined(value: string | undefined): string | undefined {
-	const trimmed = value?.trim();
-	return trimmed || undefined;
-}
-
 /**
  * Parses a Hevy CSV export (comma separated, quoted, first row headers) and
  * groups the set rows into workouts keyed by (title, start_time, end_time).
@@ -107,16 +102,13 @@ export function parseHevyCsv(text: string, timeZone = 'UTC'): ParsedWorkout[] {
 	for (const [index, row] of rows.slice(1).entries()) {
 		const invalid = () => new Error(`Invalid Hevy data on CSV row ${index + 2}`);
 		const number = (column: number) => {
-			const raw = row[column]?.trim();
-			const value = toNumber(raw);
-			if (value === undefined && raw && raw !== '-' && raw !== '—') throw invalid();
+			const value = toNumber(row[column]);
+			if (value === undefined && !isBlank(row[column])) throw invalid();
 			return value;
 		};
 		const startTime = parseTimestamp(row[cStart]);
 		const endTime = parseTimestamp(row[cEnd]);
 		const title = row[cTitle]?.trim();
-		if (startTime == null || endTime == null || !title) throw invalid();
-
 		const key = `${title}|${startTime}|${endTime}`;
 		let workout = workouts.get(key);
 		if (!workout) {
@@ -131,10 +123,9 @@ export function parseHevyCsv(text: string, timeZone = 'UTC'): ParsedWorkout[] {
 			workouts.set(key, workout);
 		}
 
-		const exerciseTitle = row[cExercise]?.trim();
-		if (!exerciseTitle || workout.sets.length >= MAX_WORKOUT_SETS) throw invalid();
+		if (workout.sets.length >= MAX_WORKOUT_SETS) throw invalid();
 		const parsedSet = v.safeParse(workoutSetSchema, {
-			exerciseTitle,
+			exerciseTitle: row[cExercise],
 			setIndex: number(cSetIndex) ?? 0,
 			setType: row[cSetType]?.trim() || 'normal',
 			weightKg: number(cWeight),

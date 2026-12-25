@@ -1,10 +1,7 @@
 import * as v from 'valibot';
+import { nonnegative, text, timestamp } from './schema';
 
-const finite = v.pipe(v.number(), v.finite());
-const timestamp = v.pipe(finite, v.minValue(-8.64e15), v.maxValue(8.64e15));
-const nonnegative = v.pipe(finite, v.minValue(0));
 const whole = v.pipe(nonnegative, v.integer());
-const text = (max: number) => v.pipe(v.string(), v.maxLength(max));
 const name = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(500));
 
 export const MAX_WORKOUT_SETS = 500;

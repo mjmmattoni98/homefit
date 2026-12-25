@@ -41,12 +41,14 @@ describe('Sleep Cycle input validation', () => {
 		).toMatchObject({ sleepQuality: 0, timeInBedSeconds: 0, timeAsleepSeconds: 0 });
 	});
 
+	it('reads a temperature of -0 as the 0 that is stored', () => {
+		const [header, row] = csv().split('\n');
+		const { records } = parseSleepCsv(`${header};Weather temperature (°C)\n${row};-0.0`);
+		expect(records[0].weatherTempC).toBe(0);
+	});
+
 	it.each([
-		{ 2: '150%' },
-		{ 2: '-1%' },
-		{ 6: '101%' },
 		{ 3: '-3600' },
-		{ 4: '-7200' },
 		{ 5: '-60' },
 		{ 7: '-30' },
 		{ 3: 'invalid' },

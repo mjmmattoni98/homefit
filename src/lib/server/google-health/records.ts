@@ -1,4 +1,3 @@
-import { getRequestEvent } from '$app/server';
 import { and, desc, eq, gte, lt, lte, or, sql } from 'drizzle-orm';
 import {
 	HEALTH_CATEGORIES,
@@ -8,6 +7,7 @@ import {
 } from '../../google-health/types';
 import type { Database } from '../db/types';
 import { healthDailySummary, healthDataPoint } from '../db/schema';
+import { perRequest } from '../request-cache';
 import { addDays, parseCivilDate } from './civil-date';
 import { getMetricDefinition } from './registry';
 
@@ -194,8 +194,6 @@ function detailRecord(point: PointRow): DetailRecord {
 	};
 }
 
-const summaryCache = new WeakMap<object, Map<string, Promise<SummaryRow[]>>>();
-
 interface RawSummaryRow extends Record<string, unknown> {
 	data_type: string;
 	local_date: string;
@@ -266,32 +264,8 @@ async function latestSummaries(db: Database, userId: string): Promise<SummaryRow
 	}));
 }
 
-/**
- * One request's layout and page each ask for the catalog. Share the scan while that request runs;
- * outside a request (tests) there is nothing to share.
- */
-function cachedLatestSummaries(db: Database, userId: string): Promise<SummaryRow[]> {
-	let locals: object | undefined;
-	try {
-		locals = getRequestEvent().locals;
-	} catch {
-		locals = undefined;
-	}
-	if (locals === undefined) return latestSummaries(db, userId);
-	let byUser = summaryCache.get(locals);
-	if (byUser === undefined) {
-		byUser = new Map();
-		summaryCache.set(locals, byUser);
-	}
-	const existing = byUser.get(userId);
-	if (existing !== undefined) return existing;
-	const pending = latestSummaries(db, userId);
-	byUser.set(userId, pending);
-	void pending.catch(() => {
-		if (byUser.get(userId) === pending) byUser.delete(userId);
-	});
-	return pending;
-}
+/** One request's layout and page each ask for the catalog, so they share the scan. */
+const summaryCache = perRequest(latestSummaries);
 
 function categoriesFromSummaries(
 	summaries: readonly SummaryRow[]
@@ -326,7 +300,7 @@ export async function listCategories(
 	db: Database,
 	userId: string
 ): Promise<{ category: HealthCategory; count: number }[]> {
-	return categoriesFromSummaries(await cachedLatestSummaries(db, userId));
+	return categoriesFromSummaries(await summaryCache.load(db, userId));
 }
 
 export async function listMetrics(
@@ -334,7 +308,7 @@ export async function listMetrics(
 	userId: string,
 	category: HealthCategory | null
 ): Promise<CatalogMetric[]> {
-	return (await cachedLatestSummaries(db, userId))
+	return (await summaryCache.load(db, userId))
 		.map((summary) => ({
 			...metricMetadata(summary.dataType),
 			latestSummary: summaryView(summary)
@@ -348,7 +322,7 @@ export async function listMetrics(
  * than today so that stale imports still render a meaningful trend.
  */
 export async function getOverview(db: Database, userId: string, days: number): Promise<Overview> {
-	const latest = await cachedLatestSummaries(db, userId);
+	const latest = await summaryCache.load(db, userId);
 	if (latest.length === 0) {
 		return { metrics: [], recentActivity: [] };
 	}

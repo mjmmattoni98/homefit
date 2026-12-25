@@ -21,14 +21,21 @@ import {
 } from '#lib/overview.js';
 import type { AiConfig } from './config';
 import { buildExerciseDigest } from './digests/exercise';
-import { requireDateRange } from './digests/shared';
+import { hours, requireDateRange, round } from './digests/shared';
 import { aiChat, aiChatMessage } from '../db/schema';
 import type { Database } from '../db/types';
 import { loadDashboard, localDate } from '../dashboard';
 import { loadGoalHistory } from '../daily-goals';
 import { getMetricTrend } from '../google-health/records';
 import { listExercises } from '../workouts';
-import { AiDisabledError, AiLimitError, AiNotFoundError, AiUnavailableError } from './errors';
+import {
+	AiDisabledError,
+	AiError,
+	AiLimitError,
+	AiNotFoundError,
+	AiUnavailableError,
+	ChatValidationError
+} from './errors';
 import { chatPrompt } from './prompts';
 import { isAiEnabled, recordAiLocale, type AiLocale } from './settings';
 import { consumeAiRequest, refundAiRequest } from './usage';
@@ -47,14 +54,10 @@ export interface SavedChat extends ChatSummary {
 }
 
 export interface ChatContext {
-	day: string;
+	/** The user's local date, which the request also counts against. */
 	today: string;
 	timeZone: string;
 	locale: AiLocale;
-}
-
-export class ChatValidationError extends Error {
-	readonly name = 'ChatValidationError';
 }
 
 function textFromMessage(message: UIMessage): string {
@@ -90,8 +93,8 @@ export async function listChats(db: Database, userId: string): Promise<ChatSumma
 		.limit(100);
 }
 
-async function requireChat(db: Database, userId: string, chatId: string): Promise<ChatSummary> {
-	const [row] = await db
+export async function getChat(db: Database, userId: string, chatId: string): Promise<SavedChat> {
+	const [chat] = await db
 		.select({
 			id: aiChat.id,
 			title: aiChat.title,
@@ -100,12 +103,7 @@ async function requireChat(db: Database, userId: string, chatId: string): Promis
 		.from(aiChat)
 		.where(and(eq(aiChat.id, chatId), eq(aiChat.userId, userId)))
 		.limit(1);
-	if (row === undefined) throw new AiNotFoundError();
-	return row;
-}
-
-export async function getChat(db: Database, userId: string, chatId: string): Promise<SavedChat> {
-	const chat = await requireChat(db, userId, chatId);
+	if (chat === undefined) throw new AiNotFoundError();
 	const rows = await db
 		.select({
 			id: aiChatMessage.id,
@@ -139,31 +137,28 @@ async function prepareChat(
 	userId: string,
 	chatId: string | null,
 	message: UIMessage
-): Promise<{ chat: ChatSummary; messages: UIMessage[] }> {
+): Promise<{ chatId: string; messages: UIMessage[] }> {
 	const text = validateNewChatMessage(message);
-	let chat: ChatSummary;
 	let previous: UIMessage[] = [];
 	if (chatId === null) {
 		const [created] = await db
 			.insert(aiChat)
 			.values({ userId, title: text.slice(0, 80) })
-			.returning();
-		chat = created;
+			.returning({ id: aiChat.id });
+		chatId = created.id;
 	} else {
-		const saved = await getChat(db, userId, chatId);
-		chat = saved;
-		previous = saved.messages;
+		previous = (await getChat(db, userId, chatId)).messages;
 		if (previous.length >= MAX_MESSAGES - 1) {
 			throw new ChatValidationError('This chat is full. Start a new chat to keep going.');
 		}
 	}
 	await db.insert(aiChatMessage).values({
 		id: message.id,
-		chatId: chat.id,
+		chatId,
 		role: 'user',
 		parts: message.parts
 	});
-	return { chat, messages: [...previous, message] };
+	return { chatId, messages: [...previous, message] };
 }
 
 async function saveAssistantMessage(
@@ -201,10 +196,10 @@ async function sleepRange(
 		to,
 		nights: summary.nights.length,
 		quality: summary.quality,
-		asleepHours: summary.asleep === null ? null : Number((summary.asleep / 3600).toFixed(2)),
+		asleepHours: hours(summary.asleep),
 		workouts: summary.workouts,
 		trainingDays: summary.trainingDays,
-		volumeKg: Number(summary.volume.toFixed(1)),
+		volumeKg: round(summary.volume, 1),
 		factors: sleepFactors(summary.nights, records).slice(0, 10)
 	};
 }
@@ -332,17 +327,15 @@ export async function streamChat(
 	abortSignal: AbortSignal
 ): Promise<{ response: Response; chatId: string }> {
 	if (!(await isAiEnabled(db, userId))) throw new AiDisabledError();
-	const consumed = await consumeAiRequest(db, userId, context.day, ai.dailyLimit);
+	const consumed = await consumeAiRequest(db, userId, context.today, ai.dailyLimit);
 	if (!consumed) throw new AiLimitError();
 
-	let prepared: { chat: ChatSummary; messages: UIMessage[] };
 	try {
-		prepared = await prepareChat(db, userId, chatId, message);
-		const model = await ai.getModel();
+		const prepared = await prepareChat(db, userId, chatId, message);
 		const tools = buildChatTools(db, userId, context.timeZone, context.today);
 		const modelMessages = await convertToModelMessages(prepared.messages, { tools });
 		const result = streamText({
-			model,
+			model: ai.model,
 			system: chatPrompt(context.locale, context.today, context.timeZone),
 			messages: modelMessages,
 			tools,
@@ -359,32 +352,25 @@ export async function streamChat(
 			generateMessageId: () => crypto.randomUUID(),
 			onEnd: async (event) => {
 				if (event.outcome.status !== 'completed' || event.isAborted || event.isCancelled === true) {
-					await refundAiRequest(db, userId, context.day);
+					await refundAiRequest(db, userId, context.today);
 					return;
 				}
 				try {
-					await saveAssistantMessage(db, prepared.chat.id, event.responseMessage);
+					await saveAssistantMessage(db, prepared.chatId, event.responseMessage);
 				} catch (cause) {
 					console.error('[ai/chat] failed to save assistant message', cause);
 				}
 			}
 		});
 		return {
-			chatId: prepared.chat.id,
+			chatId: prepared.chatId,
 			response: createUIMessageStreamResponse({
 				stream,
-				headers: { 'X-Chat-Id': prepared.chat.id }
+				headers: { 'X-Chat-Id': prepared.chatId }
 			})
 		};
 	} catch (cause) {
-		await refundAiRequest(db, userId, context.day);
-		if (
-			cause instanceof ChatValidationError ||
-			cause instanceof AiNotFoundError ||
-			cause instanceof AiDisabledError
-		) {
-			throw cause;
-		}
-		throw new AiUnavailableError({ cause });
+		await refundAiRequest(db, userId, context.today);
+		throw cause instanceof AiError ? cause : new AiUnavailableError({ cause });
 	}
 }

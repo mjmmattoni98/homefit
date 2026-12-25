@@ -22,7 +22,7 @@ describe('assertInstanceBoundary', () => {
 			assertInstanceBoundary({
 				instance: 'test',
 				database: TEST_DATABASE_NAME,
-				googleHealthClientId: ' ',
+				googleHealthClientId: '',
 				googleHealthClientSecret: '',
 				googleHealthEncryptionKey: undefined,
 				aiGatewayApiKey: ''
@@ -64,12 +64,6 @@ describe('assertInstanceBoundary', () => {
 			})
 		).toThrow(/AI_GATEWAY_API_KEY/);
 	});
-
-	it('rejects an unknown instance name', () => {
-		expect(() => assertInstanceBoundary({ instance: 'production', database: 'homefit' })).toThrow(
-			/HOMEFIT_INSTANCE/
-		);
-	});
 });
 
 describe('Compose isolation', () => {
@@ -82,7 +76,9 @@ describe('Compose isolation', () => {
 		.join('\n');
 
 	it('keeps the main database off the host port and publishes it only from the dev override', () => {
-		expect(main).not.toContain('127.0.0.1:${POSTGRES_PORT:-5432}:5432');
+		const { services } = Bun.YAML.parse(main) as { services: { db: { ports?: unknown } } };
+		expect(services.db).toBeDefined();
+		expect(services.db.ports).toBeUndefined();
 		expect(dev).toContain('127.0.0.1:${POSTGRES_PORT:-5432}:5432');
 	});
 

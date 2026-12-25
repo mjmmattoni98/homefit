@@ -3,7 +3,7 @@ import * as z from 'zod';
 export const aiInsightKinds = ['weekly', 'sleep', 'exercise', 'goals'] as const;
 export type AiInsightKind = (typeof aiInsightKinds)[number];
 
-export const insightPointSchema = z.object({
+const insightPointSchema = z.object({
 	text: z.string().min(1).max(300),
 	confidence: z.enum(['high', 'medium', 'low'])
 });
@@ -14,9 +14,7 @@ const baseInsightSchema = z.object({
 	suggestions: z.array(z.string().min(1).max(200)).min(2).max(3)
 });
 
-export const sleepInsightSchema = baseInsightSchema;
-export const weeklyInsightSchema = baseInsightSchema;
-export const exerciseInsightSchema = baseInsightSchema.extend({
+const exerciseInsightSchema = baseInsightSchema.extend({
 	nextSession: z
 		.object({
 			weightKg: z.number().finite().nullable(),
@@ -27,7 +25,7 @@ export const exerciseInsightSchema = baseInsightSchema.extend({
 		.optional()
 });
 
-export const goalSuggestionSchema = z.object({
+const goalSuggestionSchema = z.object({
 	id: z.uuid(),
 	name: z.string().trim().min(1).max(100),
 	unit: z.enum(['minutes', 'reps', 'seconds']),
@@ -35,7 +33,7 @@ export const goalSuggestionSchema = z.object({
 	reason: z.string().trim().min(1).max(200)
 });
 
-export const goalsAnswerSchema = z.object({
+const goalsAnswerSchema = z.object({
 	suggestions: z.array(goalSuggestionSchema).min(1).max(4)
 });
 
@@ -52,16 +50,8 @@ export type GoalsInsightContent = z.infer<typeof goalsInsightSchema>;
 export type InsightContent = BaseInsightContent | ExerciseInsightContent | GoalsInsightContent;
 
 export function insightSchema(kind: AiInsightKind) {
-	switch (kind) {
-		case 'sleep':
-			return sleepInsightSchema;
-		case 'weekly':
-			return weeklyInsightSchema;
-		case 'exercise':
-			return exerciseInsightSchema;
-		case 'goals':
-			return goalsAnswerSchema;
-	}
+	if (kind === 'goals') return goalsAnswerSchema;
+	return kind === 'exercise' ? exerciseInsightSchema : baseInsightSchema;
 }
 
 export function storedInsightSchema(kind: AiInsightKind) {

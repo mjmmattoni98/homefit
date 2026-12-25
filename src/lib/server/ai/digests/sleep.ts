@@ -8,8 +8,8 @@ import {
 	summarizePeriod,
 	type Period
 } from '#lib/overview.js';
-import type { AiDigest } from './shared';
-import { round } from './shared';
+import { mean } from '#lib/stats.js';
+import { hours, round, type AiDigest } from './shared';
 
 export async function buildSleepDigest(
 	db: Database,
@@ -34,12 +34,6 @@ export async function buildSleepDigest(
 		summary.nights.length >= 2 ? summarizeCircadian(summary.nights, timeZone) : null;
 	const readiness = sleepReadiness(records);
 	const totalGoogleNights = selectedGoogle.length;
-	const googleAsleep =
-		totalGoogleNights === 0
-			? null
-			: selectedGoogle.reduce((sum, night) => sum + night.timeAsleepSeconds, 0) /
-				totalGoogleNights /
-				3600;
 
 	return {
 		empty: summary.nights.length === 0 && totalGoogleNights === 0 && summary.workouts === 0,
@@ -54,14 +48,14 @@ export async function buildSleepDigest(
 				googleNights: totalGoogleNights,
 				qualityAverage: round(summary.quality),
 				qualityChangePoints: round(summary.qualityChange),
-				asleepHours: round(summary.asleep === null ? null : summary.asleep / 3600),
+				asleepHours: hours(summary.asleep),
 				asleepChangeRatio: round(summary.asleepChange, 3),
-				inBedHours: round(summary.inBed === null ? null : summary.inBed / 3600),
+				inBedHours: hours(summary.inBed),
 				efficiencyPercent: round(summary.efficiency),
 				efficiencyChangePoints: round(summary.efficiencyChange),
 				regularityPercent: round(summary.regularity),
 				latencyMinutes: round(summary.latencyMin),
-				googleAsleepHours: round(googleAsleep)
+				googleAsleepHours: hours(mean(selectedGoogle.map((night) => night.timeAsleepSeconds)))
 			},
 			training: {
 				workouts: summary.workouts,
@@ -82,9 +76,10 @@ export async function buildSleepDigest(
 							socialJetlagMinutes: round(circadian.socialJetlagMin)
 						},
 			factors: factors.slice(0, 10).map((factor) => ({
-				kind: factor.kind ?? 'note',
-				note: factor.note?.startsWith('__') ? null : (factor.note ?? null),
+				kind: factor.kind,
+				note: factor.kind === 'note' ? factor.note : null,
 				nightsWithFactor: factor.nights,
+				// A night that lists the same note twice counts twice, so this could fall below zero.
 				nightsWithoutFactor: Math.max(0, summary.nights.length - factor.nights),
 				average: round(factor.average),
 				difference: round(factor.difference),
@@ -92,13 +87,8 @@ export async function buildSleepDigest(
 				pValue: round(factor.p, 6),
 				statisticallyClear: factor.clear,
 				confidence:
-					factor.nights < 10 ||
-					summary.nights.length - factor.nights < 10 ||
-					(factor.p !== null && factor.p >= 0.05)
-						? 'low'
-						: factor.clear
-							? 'high'
-							: 'medium'
+					// No p-value means that one of the groups is too small to compare.
+					factor.p === null || factor.p >= 0.05 ? 'low' : factor.clear ? 'high' : 'medium'
 			})),
 			sleepReadiness:
 				readiness === null

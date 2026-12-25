@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from './db/types';
-import type { AiConfig } from './ai/config';
 
 const jobs = vi.hoisted(() => ({
 	created: [] as string[],
@@ -37,17 +36,9 @@ vi.mock('pg-boss', () => ({
 }));
 
 import { startJobs, stopJobs } from './jobs';
+import { fakeAiConfig } from './testing/fake-ai';
 
-const ai = {
-	modelId: 'test/model',
-	dailyLimit: 50,
-	getGateway: async () => {
-		throw new Error('not used');
-	},
-	getModel: async () => {
-		throw new Error('not used');
-	}
-} satisfies AiConfig;
+const ai = fakeAiConfig(50);
 
 describe('background jobs', () => {
 	beforeEach(async () => {

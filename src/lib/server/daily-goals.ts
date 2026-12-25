@@ -1,4 +1,3 @@
-import { getRequestEvent } from '$app/server';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import { dayFromNumber, dayNumber } from '#lib/days.js';
 import {
@@ -18,6 +17,7 @@ import {
 } from '#lib/daily-goals.js';
 import { dailyGoal, dailyGoalEntry, dailyGoalSchedule, dailyGoalTarget } from './db/schema';
 import type { Database, Executor } from './db/types';
+import { perRequest } from './request-cache';
 
 export type DailyGoalErrorCode =
 	'not-found' | 'future-day' | 'inactive-goal' | 'invalid-order' | 'invalid-speed';
@@ -57,45 +57,14 @@ export interface StoredGoal extends GoalRules {
 }
 
 type LoadedRules = { goals: StoredGoal[]; schedule: ScheduleVersion[] };
-const rulesCache = new WeakMap<object, Map<string, Promise<LoadedRules>>>();
 
-function currentRequestLocals(): object | undefined {
-	try {
-		return getRequestEvent().locals;
-	} catch {
-		return undefined;
-	}
-}
-
-/** Clears cached rules for `userId` on the active request after a mutation. */
-function invalidateRulesCache(userId: string): void {
-	const locals = currentRequestLocals();
-	if (locals !== undefined) rulesCache.get(locals)?.delete(userId);
-}
-
-/** Shares one `loadRules` scan across multiple goal queries running in the same request. */
-function cachedLoadRules(db: Executor, userId: string): Promise<LoadedRules> {
-	const locals = currentRequestLocals();
-	if (locals === undefined) return loadRules(db, userId);
-	let byUser = rulesCache.get(locals);
-	if (byUser === undefined) {
-		byUser = new Map();
-		rulesCache.set(locals, byUser);
-	}
-	const existing = byUser.get(userId);
-	if (existing !== undefined) return existing;
-	const pending = loadRules(db, userId);
-	byUser.set(userId, pending);
-	void pending.catch(() => {
-		if (byUser.get(userId) === pending) byUser.delete(userId);
-	});
-	return pending;
-}
+/** One request's goal queries share the rules; every change to them must call `invalidate`. */
+const rulesCache = perRequest(loadRules);
 
 /** Every goal the user ever had, with all target versions, and the schedule versions. */
 export async function loadRules(db: Executor, userId: string): Promise<LoadedRules> {
 	// Keep these three tiny indexed reads sequential so one request doesn't claim 3 of the 5 pool
-	// connections on a Raspberry Pi; `cachedLoadRules` prevents them from running more than once.
+	// connections on a Raspberry Pi; `rulesCache` prevents them from running more than once.
 	const goalRows = await db
 		.select({
 			id: dailyGoal.id,
@@ -190,7 +159,7 @@ export async function createGoal(
 		await upsertTarget(tx, goal.id, today, input.target);
 		return goal.id;
 	});
-	invalidateRulesCache(userId);
+	rulesCache.invalidate(userId);
 	return id;
 }
 
@@ -217,7 +186,7 @@ export async function updateGoal(
 		}
 		if (changes.target !== undefined) await upsertTarget(tx, goalId, today, changes.target);
 	});
-	invalidateRulesCache(userId);
+	rulesCache.invalidate(userId);
 }
 
 /** Sets the display order; `goalIds` must list every goal that is not archived exactly once. */
@@ -239,7 +208,7 @@ export async function reorderGoals(db: Database, userId: string, goalIds: string
 			await tx.update(dailyGoal).set({ sortOrder: index }).where(eq(dailyGoal.id, id));
 		}
 	});
-	invalidateRulesCache(userId);
+	rulesCache.invalidate(userId);
 }
 
 export async function archiveGoal(
@@ -250,7 +219,7 @@ export async function archiveGoal(
 ): Promise<void> {
 	await requireActiveGoal(db, userId, goalId);
 	await db.update(dailyGoal).set({ archivedOn: today }).where(eq(dailyGoal.id, goalId));
-	invalidateRulesCache(userId);
+	rulesCache.invalidate(userId);
 }
 
 export async function setSchedule(
@@ -266,7 +235,7 @@ export async function setSchedule(
 			target: [dailyGoalSchedule.userId, dailyGoalSchedule.effectiveFrom],
 			set: { weekdays }
 		});
-	invalidateRulesCache(userId);
+	rulesCache.invalidate(userId);
 }
 
 export async function listGoals(
@@ -274,7 +243,7 @@ export async function listGoals(
 	userId: string,
 	today: string
 ): Promise<GoalSettings> {
-	const { goals, schedule } = await cachedLoadRules(db, userId);
+	const { goals, schedule } = await rulesCache.load(db, userId);
 	const items: GoalSettingsItem[] = [];
 	for (const goal of goals) {
 		const target = targetOn(goal, today);
@@ -390,7 +359,7 @@ export async function loadGoalDay(
 	today: string
 ): Promise<GoalDay> {
 	const [{ goals, schedule }, entries] = await Promise.all([
-		cachedLoadRules(db, userId),
+		rulesCache.load(db, userId),
 		db
 			.select({
 				id: dailyGoalEntry.id,
@@ -467,7 +436,7 @@ export async function loadGoalHistory(
 	days: number,
 	lastDay = today
 ): Promise<GoalHistory> {
-	const { goals, schedule } = await cachedLoadRules(db, userId);
+	const { goals, schedule } = await rulesCache.load(db, userId);
 	// Streaks may reach back past the window, to the first goal.
 	const windowStart = dayFromNumber(dayNumber(lastDay) - days + 1);
 	const first = firstGoalDay(goals);

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ParsedWorkout } from '#lib/csv/hevy-schema.js';
 import { googleHealthConnection, healthDataPoint } from './db/schema';
 import { normalizeGooglePoint } from './google-health/normalize';
 import { getMetricDefinition } from './google-health/registry';
@@ -8,10 +9,10 @@ import {
 	importSleepRecords,
 	listGoogleSleepNights,
 	listNights,
-	removeAllSleepRecords,
-	type SleepRecordInput
+	removeAllSleepRecords
 } from './sleep';
 import { createTestDatabase, createUser, type TestDatabase } from './testing/database';
+import { night } from './testing/sleep';
 import {
 	estimateOneRepMax,
 	exerciseSessions,
@@ -20,8 +21,7 @@ import {
 	listExercises,
 	listTrainingDays,
 	listWorkouts,
-	removeAllWorkouts,
-	type WorkoutInput
+	removeAllWorkouts
 } from './workouts';
 
 let database: TestDatabase;
@@ -35,22 +35,7 @@ afterAll(async () => {
 	await database.close();
 });
 
-function night(wokeUp: number, overrides: Partial<SleepRecordInput> = {}): SleepRecordInput {
-	return {
-		wentToBed: wokeUp - 8 * 3600_000,
-		wokeUp,
-		sleepQuality: 80,
-		timeInBedSeconds: 8 * 3600,
-		timeAsleepSeconds: 7 * 3600,
-		asleepAfterSeconds: 600,
-		didSnore: false,
-		snoreTimeSeconds: 0,
-		notes: ['Coffee'],
-		...overrides
-	};
-}
-
-const pushDay: WorkoutInput = {
+const pushDay: ParsedWorkout = {
 	title: 'Push',
 	startTime: Date.UTC(2026, 9, 10, 18),
 	endTime: Date.UTC(2026, 9, 10, 19),
@@ -679,7 +664,7 @@ describe('CSV corrections', () => {
 			updated: 0,
 			skipped: 200
 		});
-		expect(statements.filter((q) => q.startsWith('select'))).toHaveLength(2); // user lock + nights
+		expect(statements.filter((q) => q.startsWith('select'))).toHaveLength(1); // nights
 		expect(statements.filter((q) => /^(insert|update|delete)/.test(q))).toEqual([]);
 		statements.length = 0;
 		await importWorkouts(db, owner, workouts);
@@ -691,7 +676,7 @@ describe('CSV corrections', () => {
 			updated: 0,
 			skipped: 30
 		});
-		expect(statements.filter((q) => q.startsWith('select'))).toHaveLength(3); // user lock + workouts + sets
+		expect(statements.filter((q) => q.startsWith('select'))).toHaveLength(2); // workouts + sets
 		expect(statements.filter((q) => /^(insert|update|delete)/.test(q))).toEqual([]);
 	});
 	it('uses the complete manifest across batches to preserve distinct simultaneous sessions', async () => {

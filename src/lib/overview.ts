@@ -306,7 +306,7 @@ export function rollingQuality(
 export interface SleepFactor {
 	/** The note, or null for training, or a built-in factor kind. */
 	note: string | null;
-	kind?: 'training' | 'heavy_training' | 'late_workout' | 'away_city' | 'note';
+	kind: 'training' | 'heavy_training' | 'late_workout' | 'away_city' | 'note';
 	nights: number;
 	/** Mean target value of the nights with the factor. */
 	average: number;

@@ -1,45 +1,12 @@
-import { convertArrayToReadableStream, MockLanguageModelV4 } from 'ai/test';
-import type { LanguageModelV4StreamPart, LanguageModelV4StreamResult } from '@ai-sdk/provider';
-import type { UIMessage } from 'ai';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { aiChat, aiChatMessage, sleepRecord, workout, workoutSet } from '../db/schema';
 import { addEntry, createGoal, setSchedule } from '../daily-goals';
 import { createTestDatabase, createUser, type TestDatabase } from '../testing/database';
+import { streamingConfig } from '../testing/fake-ai';
+import { nightRow } from '../testing/sleep';
 import { buildChatTools, deleteChat, getChat, listChats, streamChat } from './chat';
-import type { AiConfig, AiModel } from './config';
+import { ChatValidationError } from './errors';
 import { chatPrompt } from './prompts';
-
-const usage = {
-	inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
-	outputTokens: { total: 10, text: 10, reasoning: 0 }
-};
-
-function streamingConfig(limit = 5): AiConfig {
-	const chunks: LanguageModelV4StreamPart[] = [
-		{ type: 'stream-start', warnings: [] },
-		{ type: 'response-metadata', id: 'response-1', modelId: 'test/model' },
-		{ type: 'text-start', id: 'text-1' },
-		{ type: 'text-delta', id: 'text-1', delta: 'A short answer.' },
-		{ type: 'text-end', id: 'text-1' },
-		{ type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage }
-	];
-	const result: LanguageModelV4StreamResult = {
-		stream: convertArrayToReadableStream(chunks)
-	};
-	const model = new MockLanguageModelV4({ modelId: 'test/model', doStream: result });
-	return {
-		modelId: 'test/model',
-		dailyLimit: limit,
-		getGateway: async () => {
-			throw new Error('not used');
-		},
-		getModel: async () => model as unknown as AiModel
-	};
-}
-
-function userMessage(id: string, text: string): UIMessage {
-	return { id, role: 'user', parts: [{ type: 'text', text }] };
-}
 
 describe('AI chat', () => {
 	let test: TestDatabase;
@@ -54,20 +21,32 @@ describe('AI chat', () => {
 		await test.close();
 	});
 
-	it('compares nights with a factor to the others, even when there are too few', async () => {
-		await test.db.insert(sleepRecord).values(
-			[80, 70, 60].map((sleepQuality, index) => ({
-				userId,
-				wentToBed: new Date(`2026-12-1${index}T22:30:00Z`),
-				wokeUp: new Date(`2026-12-1${index + 1}T06:30:00Z`),
-				sleepQuality,
-				timeInBedSeconds: 8 * 3600,
-				timeAsleepSeconds: 7 * 3600,
-				asleepAfterSeconds: 600,
-				didSnore: false,
-				snoreTimeSeconds: 0
-			}))
+	/** Sends one message and reads the answer to its end, which saves it. */
+	async function ask(
+		chatId: string | null,
+		text: string,
+		{ config = streamingConfig('A short answer.'), today = '2026-12-21' } = {}
+	) {
+		const sent = await streamChat(
+			test.db,
+			config,
+			userId,
+			chatId,
+			{ id: crypto.randomUUID(), role: 'user', parts: [{ type: 'text', text }] },
+			{ today, timeZone: 'UTC', locale: 'en' },
+			new AbortController().signal
 		);
+		return { ...sent, body: await sent.response.text() };
+	}
+
+	it('compares nights with a factor to the others, even when there are too few', async () => {
+		await test.db
+			.insert(sleepRecord)
+			.values(
+				[80, 70, 60].map((sleepQuality, index) =>
+					nightRow(userId, `2026-12-1${index + 1}T06:30:00Z`, { sleepQuality })
+				)
+			);
 		const [session] = await test.db
 			.insert(workout)
 			.values({
@@ -114,28 +93,9 @@ describe('AI chat', () => {
 	});
 
 	it('saves every answer, in one chat and across chats', async () => {
-		const context = {
-			day: '2026-12-21',
-			today: '2026-12-21',
-			timeZone: 'UTC',
-			locale: 'en' as const
-		};
-		const ask = async (chatId: string | null, id: string) => {
-			const sent = await streamChat(
-				test.db,
-				streamingConfig(),
-				userId,
-				chatId,
-				userMessage(id, 'How did I sleep?'),
-				context,
-				new AbortController().signal
-			);
-			await sent.response.text();
-			return sent.chatId;
-		};
-		const first = await ask(null, 'user-1');
-		await ask(first, 'user-2');
-		const second = await ask(null, 'user-3');
+		const { chatId: first } = await ask(null, 'How did I sleep?');
+		await ask(first, 'How did I sleep?');
+		const { chatId: second } = await ask(null, 'How did I sleep?');
 
 		const roles = async (id: string) =>
 			(await getChat(test.db, userId, id)).messages.map((message) => message.role);
@@ -145,22 +105,9 @@ describe('AI chat', () => {
 
 	it('streams and saves only authenticated chat history', async () => {
 		const otherUser = await createUser(test.db);
-		const { response, chatId } = await streamChat(
-			test.db,
-			streamingConfig(),
-			userId,
-			null,
-			userMessage('user-1', 'How did I sleep?'),
-			{
-				day: '2026-12-21',
-				today: '2026-12-21',
-				timeZone: 'UTC',
-				locale: 'en'
-			},
-			new AbortController().signal
-		);
+		const { response, chatId, body } = await ask(null, 'How did I sleep?');
 		expect(response.headers.get('X-Chat-Id')).toBe(chatId);
-		expect(await response.text()).toContain('A short answer.');
+		expect(body).toContain('A short answer.');
 
 		const chat = await getChat(test.db, userId, chatId);
 		expect(chat.title).toBe('How did I sleep?');
@@ -178,67 +125,16 @@ describe('AI chat', () => {
 	});
 
 	it('rejects oversized messages and enforces the request cap', async () => {
-		const config = streamingConfig(1);
-		await streamChat(
-			test.db,
-			config,
-			userId,
-			null,
-			userMessage('user-1', 'One'),
-			{
-				day: '2026-12-21',
-				today: '2026-12-21',
-				timeZone: 'UTC',
-				locale: 'en'
-			},
-			new AbortController().signal
-		).then(async ({ response }) => response.text());
-		await expect(
-			streamChat(
-				test.db,
-				config,
-				userId,
-				null,
-				userMessage('user-2', 'Two'),
-				{
-					day: '2026-12-21',
-					today: '2026-12-21',
-					timeZone: 'UTC',
-					locale: 'en'
-				},
-				new AbortController().signal
-			)
-		).rejects.toMatchObject({ code: 'limit-reached' });
-		await expect(
-			streamChat(
-				test.db,
-				streamingConfig(),
-				userId,
-				null,
-				userMessage('user-long', 'x'.repeat(4_001)),
-				{
-					day: '2026-12-22',
-					today: '2026-12-22',
-					timeZone: 'UTC',
-					locale: 'en'
-				},
-				new AbortController().signal
-			)
-		).rejects.toBeInstanceOf(Error);
+		const config = streamingConfig('A short answer.', 1);
+		await ask(null, 'One', { config });
+		await expect(ask(null, 'Two', { config })).rejects.toMatchObject({ code: 'limit-reached' });
+		await expect(ask(null, 'x'.repeat(4_001), { today: '2026-12-22' })).rejects.toBeInstanceOf(
+			ChatValidationError
+		);
 	});
 
 	it('exposes only read-only data tools bounded to 366 days', async () => {
-		await test.db.insert(sleepRecord).values({
-			userId,
-			wentToBed: new Date('2026-12-20T22:30:00Z'),
-			wokeUp: new Date('2026-12-21T06:30:00Z'),
-			sleepQuality: 82,
-			timeInBedSeconds: 8 * 3600,
-			timeAsleepSeconds: 7.25 * 3600,
-			asleepAfterSeconds: 15 * 60,
-			didSnore: false,
-			snoreTimeSeconds: 0
-		});
+		await test.db.insert(sleepRecord).values(nightRow(userId, '2026-12-21T06:30:00Z'));
 		const tools = buildChatTools(test.db, userId, 'UTC', '2026-12-21');
 		expect(Object.keys(tools)).toEqual([
 			'sleepSummary',
@@ -255,7 +151,7 @@ describe('AI chat', () => {
 			{ from: '2026-12-15', to: '2026-12-21' },
 			{ toolCallId: 'call-1', messages: [], context: {} }
 		);
-		expect(result).toMatchObject({ nights: 1, quality: 82 });
+		expect(result).toMatchObject({ nights: 1, quality: 80 });
 		await expect(
 			execute?.(
 				{ from: '2020-01-01', to: '2026-12-21' },
@@ -301,22 +197,7 @@ describe('AI chat', () => {
 				parts: [{ type: 'text', text: 'Existing' }]
 			}))
 		);
-		await expect(
-			streamChat(
-				test.db,
-				streamingConfig(),
-				userId,
-				chat.id,
-				userMessage('too-many', 'One more'),
-				{
-					day: '2026-12-21',
-					today: '2026-12-21',
-					timeZone: 'UTC',
-					locale: 'en'
-				},
-				new AbortController().signal
-			)
-		).rejects.toBeInstanceOf(Error);
+		await expect(ask(chat.id, 'One more')).rejects.toBeInstanceOf(ChatValidationError);
 		expect((await getChat(test.db, userId, chat.id)).messages).toHaveLength(199);
 	});
 });

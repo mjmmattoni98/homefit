@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { error } from '@sveltejs/kit';
-import { command, getRequestEvent, query, requested } from '$app/server';
+import { command, query, requested } from '$app/server';
 import { HOMEFIT_AI_DAILY_LIMIT } from '$app/env/private';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import {
@@ -18,16 +18,14 @@ import {
 import {
 	aiStatus,
 	deleteAiHistory as deleteHistory,
+	isAiEnabled,
 	setAiEnabled as persistAiEnabled
 } from '#lib/server/ai/settings.js';
 import { aiInsightKinds, type AiInsightKind } from '#lib/server/ai/schemas.js';
-import { AiError } from '#lib/server/ai/errors.js';
-import { isAiEnabled } from '#lib/server/ai/settings.js';
+import { reportAiError } from '#lib/server/ai/errors.js';
 import { aiConfig } from '#lib/server/config.js';
-import { localDate, resolveTimeZone } from '#lib/server/dashboard.js';
 import { db } from '#lib/server/db/index.js';
-import { requireUserId } from '#lib/server/session.js';
-import { TIME_ZONE_COOKIE } from '#lib/time-zone.js';
+import { requestContext } from '#lib/server/session.js';
 import { getGoalDay, getGoalHistory, getGoals } from './goals.remote.js';
 
 const insightKind = v.picklist(aiInsightKinds);
@@ -35,19 +33,7 @@ const subject = v.pipe(v.string(), v.maxLength(500));
 const chatId = v.pipe(v.string(), v.uuid());
 const insightInput = v.object({ kind: insightKind, subject });
 
-function context() {
-	const userId = requireUserId();
-	const timeZone = resolveTimeZone(getRequestEvent().cookies.get(TIME_ZONE_COOKIE));
-	const today = localDate(timeZone, new Date());
-	return {
-		userId,
-		timeZone,
-		today,
-		day: today,
-		locale: getLocale() === 'es' ? ('es' as const) : ('en' as const),
-		countUsage: true
-	};
-}
+const context = () => ({ ...requestContext(), locale: getLocale(), countUsage: true });
 
 function requireConfigured() {
 	if (aiConfig === null) error(404, 'AI is not configured');
@@ -59,20 +45,6 @@ async function requireEnabled(userId: string) {
 	if (!(await isAiEnabled(db, userId))) error(403, 'AI is turned off for this account');
 }
 
-function reportAiError(cause: unknown): never {
-	if (!(cause instanceof AiError)) throw cause;
-	const status = {
-		'not-configured': 404,
-		disabled: 403,
-		'limit-reached': 429,
-		'not-enough-data': 400,
-		'not-found': 404,
-		unavailable: 502
-	}[cause.code];
-	if (cause.code === 'unavailable') console.error('[ai]', cause.cause);
-	error(status, cause.message);
-}
-
 async function guarded<T>(work: () => Promise<T>): Promise<T> {
 	try {
 		return await work();
@@ -82,8 +54,8 @@ async function guarded<T>(work: () => Promise<T>): Promise<T> {
 }
 
 export const getAiStatus = query(async () => {
-	const { userId, day } = context();
-	return aiStatus(db, userId, day, aiConfig !== null, HOMEFIT_AI_DAILY_LIMIT);
+	const { userId, today } = context();
+	return aiStatus(db, userId, today, aiConfig !== null, HOMEFIT_AI_DAILY_LIMIT);
 });
 
 export const getInsight = query(insightInput, async ({ kind, subject: requestedSubject }) => {
@@ -118,14 +90,13 @@ export const generateInsight = command(
 export const acceptSuggestion = command(v.string(), async (suggestionId) => {
 	const { userId, today } = context();
 	await requireEnabled(userId);
-	const result = await guarded(() => acceptGoalSuggestion(db, userId, suggestionId, today));
+	await guarded(() => acceptGoalSuggestion(db, userId, suggestionId, today));
 	await Promise.all([
 		requested(getInsight, 2).refreshAll(),
 		requested(getGoalDay, 4).refreshAll(),
 		requested(getGoalHistory, 1).refreshAll(),
 		requested(getGoals, 1).refreshAll()
 	]);
-	return result;
 });
 
 export const dismissSuggestion = command(v.string(), async (suggestionId) => {

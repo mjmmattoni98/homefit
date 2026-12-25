@@ -4,6 +4,7 @@ import { SERVER_ONLY_AUTH_PATHS, createAuth } from './auth-config';
 import { sleepRecord, user } from './db/schema';
 import { importSleepRecords } from './sleep';
 import { createTestDatabase, type TestDatabase } from './testing/database';
+import { night } from './testing/sleep';
 
 let database: TestDatabase;
 
@@ -14,6 +15,16 @@ beforeAll(async () => {
 afterAll(async () => {
 	await database.close();
 });
+
+function testAuth(overrides: Partial<Parameters<typeof createAuth>[0]> = {}) {
+	return createAuth({
+		db: database.db,
+		baseURL: 'http://localhost:3000',
+		secret: 'test-secret-0123456789abcdef0123456789',
+		disableSignUp: false,
+		...overrides
+	});
+}
 
 async function signUp(auth: ReturnType<typeof createAuth>, email: string) {
 	const { headers, response } = await auth.api.signUpEmail({
@@ -27,27 +38,9 @@ async function signUp(auth: ReturnType<typeof createAuth>, email: string) {
 describe('authentication policy', () => {
 	it('requires the password to delete an account, even with a fresh session', async () => {
 		const beforeDeleteUser = vi.fn(async () => undefined);
-		const auth = createAuth({
-			db: database.db,
-			baseURL: 'http://localhost:3000',
-			secret: 'test-secret-0123456789abcdef0123456789',
-			disableSignUp: false,
-			beforeDeleteUser
-		});
+		const auth = testAuth({ beforeDeleteUser });
 		const { userId, headers } = await signUp(auth, 'delete-me@example.com');
-		await importSleepRecords(database.db, userId, [
-			{
-				wentToBed: 0,
-				wokeUp: 8 * 3_600_000,
-				sleepQuality: 80,
-				timeInBedSeconds: 28_800,
-				timeAsleepSeconds: 25_200,
-				asleepAfterSeconds: 600,
-				didSnore: false,
-				snoreTimeSeconds: 0,
-				notes: []
-			}
-		]);
+		await importSleepRecords(database.db, userId, [night(8 * 3_600_000)]);
 
 		await expect(auth.api.deleteUser({ body: {}, headers })).rejects.toMatchObject({
 			body: { code: 'PASSWORD_REQUIRED' }
@@ -67,12 +60,7 @@ describe('authentication policy', () => {
 	});
 
 	it('keeps credential endpoints behind the rate-limited form actions', async () => {
-		const auth = createAuth({
-			db: database.db,
-			baseURL: 'http://localhost:3000',
-			secret: 'test-secret-0123456789abcdef0123456789',
-			disableSignUp: false
-		});
+		const auth = testAuth();
 		await signUp(auth, 'forms-only@example.com');
 		for (const path of SERVER_ONLY_AUTH_PATHS) {
 			const response = await auth.handler(
@@ -93,12 +81,7 @@ describe('authentication policy', () => {
 	});
 
 	it('does not let a signed-in client test passwords over HTTP', async () => {
-		const auth = createAuth({
-			db: database.db,
-			baseURL: 'http://localhost:3000',
-			secret: 'test-secret-0123456789abcdef0123456789',
-			disableSignUp: false
-		});
+		const auth = testAuth();
 		const { headers } = await signUp(auth, 'verify-password@example.com');
 		headers.set('content-type', 'application/json');
 		headers.set('origin', 'http://localhost:3000');
@@ -113,12 +96,7 @@ describe('authentication policy', () => {
 	});
 
 	it('refuses new accounts when sign-up is disabled', async () => {
-		const auth = createAuth({
-			db: database.db,
-			baseURL: 'http://localhost:3000',
-			secret: 'test-secret-0123456789abcdef0123456789',
-			disableSignUp: true
-		});
+		const auth = testAuth({ disableSignUp: true });
 		await expect(signUp(auth, 'closed@example.com')).rejects.toThrow();
 	});
 });

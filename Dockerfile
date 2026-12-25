@@ -9,8 +9,9 @@ COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
 FROM base AS build
-# Bun cross-compiles the executable for the target architecture, so the arm64 image
-# does not need QEMU. Alpine uses musl, including for the compiled Bun runtime.
+# Bun cross-compiles the executable for the target architecture, so this stage runs natively.
+# Only the small runtime stage needs QEMU for another architecture. Alpine uses musl, including
+# for the compiled Bun runtime.
 ARG TARGETPLATFORM
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .

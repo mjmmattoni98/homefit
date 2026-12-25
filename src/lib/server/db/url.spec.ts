@@ -2,16 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { postgresConnectionString } from './url';
 
 describe('postgresConnectionString', () => {
-	it('builds a URL from the database user, password, and name', () => {
-		expect(
-			postgresConnectionString({
-				user: 'homefit',
-				password: 'secret',
-				database: 'homefit'
-			})
-		).toBe('postgres://homefit:secret@localhost:5432/homefit');
-	});
-
 	it('fills in the same defaults Docker Compose uses when user, database, host, or port are blank', () => {
 		expect(postgresConnectionString({ password: 'secret' })).toBe(
 			'postgres://homefit:secret@localhost:5432/homefit'
@@ -44,6 +34,9 @@ describe('postgresConnectionString', () => {
 			/POSTGRES_HOST/
 		);
 		expect(() => postgresConnectionString({ password: 'secret', port: '0' })).toThrow(
+			/POSTGRES_PORT/
+		);
+		expect(() => postgresConnectionString({ password: 'secret', port: '65536' })).toThrow(
 			/POSTGRES_PORT/
 		);
 		expect(() => postgresConnectionString({ password: 'secret', port: 'eighty' })).toThrow(

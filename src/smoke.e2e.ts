@@ -60,10 +60,12 @@ for (const theme of ['light', 'dark'] as const) {
 		const hevy = (weight: number, title = 'Synthetic Workout') =>
 			`${hevyHeader}\n"${title}","${stamp}, 18:00","${stamp}, 19:00",Synthetic,"Synthetic Bench",0,normal,${weight},8`;
 		const sleep = `Went to bed;Woke up;Sleep quality;Time in bed (seconds);Time asleep (seconds);Asleep after (seconds);Did snore;Snore time (seconds);Notes\n${day} 23:00:00;${nextDay} 07:00:00;80%;28800;25200;600;false;0;Synthetic`;
-		async function importFile(source: 'Hevy' | 'Sleep Cycle', content: string, result: string) {
-			const card = page
+		const cardFor = (source: string) =>
+			page
 				.locator('div.grid')
 				.filter({ has: page.getByRole('heading', { name: source, exact: true }) });
+		async function importFile(source: 'Hevy' | 'Sleep Cycle', content: string, result: string) {
+			const card = cardFor(source);
 			await card.locator('input[type=file]').setInputFiles({
 				name: 'synthetic.csv',
 				mimeType: 'text/csv',
@@ -77,9 +79,7 @@ for (const theme of ['light', 'dark'] as const) {
 		await importFile('Hevy', hevy(60), 'Imported 0, updated 0, skipped 1');
 		await importFile('Sleep Cycle', sleep, 'Imported 0, updated 0, skipped 1');
 		await importFile('Hevy', hevy(70, 'Renamed Workout'), 'Imported 0, updated 1, skipped 0');
-		const hevyCard = page
-			.locator('div.grid')
-			.filter({ has: page.getByRole('heading', { name: 'Hevy', exact: true }) });
+		const hevyCard = cardFor('Hevy');
 		const ambiguousMessage =
 			'These Hevy sessions cannot be matched safely. Delete the imported Hevy data on this page, then import the full export again.';
 		await hevyCard.locator('input[type=file]').setInputFiles({
@@ -112,9 +112,7 @@ for (const theme of ['light', 'dark'] as const) {
 			await expect(page.getByTestId('export-zone')).toContainText(
 				'Times in export files are read as'
 			);
-			const sleepCard = page
-				.locator('div.grid')
-				.filter({ has: page.getByRole('heading', { name: 'Sleep Cycle', exact: true }) });
+			const sleepCard = cardFor('Sleep Cycle');
 			await sleepCard
 				.getByRole('button', { name: 'Delete imported data' })
 				.scrollIntoViewIfNeeded();
@@ -166,9 +164,7 @@ for (const theme of ['light', 'dark'] as const) {
 		await page.reload();
 		await expect(page.getByTestId('export-zone')).toContainText('Pacific/Honolulu');
 		for (const source of ['Hevy', 'Sleep Cycle'] as const) {
-			const card = page
-				.locator('div.grid')
-				.filter({ has: page.getByRole('heading', { name: source, exact: true }) });
+			const card = cardFor(source);
 			await card.getByRole('button', { name: 'Delete imported data' }).click();
 			const dialog = page.getByRole('alertdialog');
 			await dialog

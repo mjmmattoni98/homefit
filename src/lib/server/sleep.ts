@@ -1,29 +1,12 @@
-import { and, desc, eq, getTableColumns, gte, inArray, lt, lte, sql } from 'drizzle-orm';
+import { isDeepStrictEqual } from 'node:util';
+import { and, desc, eq, getTableColumns, gte, inArray, isNotNull, lt, lte, sql } from 'drizzle-orm';
+import type { ParsedSleepRecord } from '#lib/csv/sleep-schema.js';
 import type { Database } from './db/types';
-import { healthDataPoint, sleepRecord, user } from './db/schema';
-
-export interface SleepRecordInput {
-	wentToBed: number;
-	wokeUp: number;
-	sleepQuality: number;
-	timeInBedSeconds: number;
-	timeAsleepSeconds: number;
-	asleepAfterSeconds: number;
-	regularity?: number;
-	didSnore: boolean;
-	snoreTimeSeconds: number;
-	steps?: number;
-	weatherTempC?: number;
-	weatherType?: string;
-	city?: string;
-	movementsPerHour?: number;
-	notes: string[];
-	mood?: string;
-}
+import { healthDataPoint, sleepRecord } from './db/schema';
 
 /** A night as the dashboard uses it: only the fields its statistics and charts read. */
 export interface SleepNight extends Pick<
-	SleepRecordInput,
+	ParsedSleepRecord,
 	'wokeUp' | 'sleepQuality' | 'timeInBedSeconds' | 'timeAsleepSeconds' | 'notes'
 > {
 	/**
@@ -59,35 +42,13 @@ export interface GoogleSleepNight {
 }
 
 const MAX_LISTED_RECORDS = 10_000;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-function assertIsoDate(value: string): void {
-	if (!ISO_DATE.test(value)) throw new Error('Invalid night date');
-	const year = Number(value.slice(0, 4));
-	const month = Number(value.slice(5, 7));
-	const day = Number(value.slice(8, 10));
-	const date = new Date(Date.UTC(year, month - 1, day));
-	if (
-		date.getUTCFullYear() !== year ||
-		date.getUTCMonth() !== month - 1 ||
-		date.getUTCDate() !== day
-	) {
-		throw new Error('Invalid night date');
-	}
-}
-
 /** Timestamp bounds wide enough to cover the evening-date window in any offset, for the index. */
 function indexedNightBounds(timeZone: string, range: NightRange) {
-	assertIsoDate(range.from);
-	assertIsoDate(range.to);
 	return {
 		start: sql`(${range.from}::timestamp at time zone ${timeZone}::text) - interval '2 days'`,
 		end: sql`(${range.to}::timestamp at time zone ${timeZone}::text) + interval '3 days'`
 	};
 }
-
-/** Rows per insert statement, keeping each one well under PostgreSQL's bind-parameter limit. */
-const INSERT_CHUNK = 2_000;
 
 const SLEEP_UPSERT_SET = Object.fromEntries(
 	Object.entries(getTableColumns(sleepRecord))
@@ -97,50 +58,17 @@ const SLEEP_UPSERT_SET = Object.fromEntries(
 
 type SleepValues = Omit<typeof sleepRecord.$inferInsert, 'id' | 'createdAt'>;
 
-function sameNotes(
-	left: readonly string[] | undefined,
-	right: readonly string[] | undefined
-): boolean {
-	if (left === right) return true;
-	if (left === undefined || right === undefined || left.length !== right.length) return false;
-	for (let i = 0; i < left.length; i += 1) {
-		if (left[i] !== right[i]) return false;
-	}
-	return true;
-}
-
-function sameSleepValues(next: SleepValues, existing: SleepValues): boolean {
-	return (
-		next.wentToBed.getTime() === existing.wentToBed.getTime() &&
-		next.wokeUp.getTime() === existing.wokeUp.getTime() &&
-		next.sleepQuality === existing.sleepQuality &&
-		next.timeInBedSeconds === existing.timeInBedSeconds &&
-		next.timeAsleepSeconds === existing.timeAsleepSeconds &&
-		next.asleepAfterSeconds === existing.asleepAfterSeconds &&
-		next.regularity === existing.regularity &&
-		next.didSnore === existing.didSnore &&
-		next.snoreTimeSeconds === existing.snoreTimeSeconds &&
-		next.steps === existing.steps &&
-		next.weatherTempC === existing.weatherTempC &&
-		next.weatherType === existing.weatherType &&
-		next.city === existing.city &&
-		next.movementsPerHour === existing.movementsPerHour &&
-		next.mood === existing.mood &&
-		sameNotes(next.notes, existing.notes)
-	);
-}
-
 /**
  * Imports Sleep Cycle records. A night is identified by its wake-up time per user, so the same
  * export can be imported repeatedly: unchanged nights are skipped and edited ones are updated.
+ * `withImportTimeZone` holds the lock that keeps two imports of one user apart.
  */
 export async function importSleepRecords(
 	db: Database,
 	userId: string,
-	records: readonly SleepRecordInput[]
+	records: readonly ParsedSleepRecord[]
 ): Promise<{ imported: number; updated: number; skipped: number }> {
 	return db.transaction(async (tx) => {
-		await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update');
 		const result = { imported: 0, updated: 0, skipped: 0 };
 		if (records.length === 0) return result;
 		const stored = await tx
@@ -177,7 +105,7 @@ export async function importSleepRecords(
 			if (existing === undefined) {
 				writes.set(record.wokeUp, values);
 				result.imported++;
-			} else if (sameSleepValues(values, existing)) {
+			} else if (isDeepStrictEqual(values, existing)) {
 				result.skipped++;
 				continue;
 			} else {
@@ -186,11 +114,10 @@ export async function importSleepRecords(
 			}
 			byWake.set(record.wokeUp, values);
 		}
-		const rows = [...writes.values()];
-		for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
+		if (writes.size > 0) {
 			await tx
 				.insert(sleepRecord)
-				.values(rows.slice(i, i + INSERT_CHUNK))
+				.values([...writes.values()])
 				.onConflictDoUpdate({
 					target: [sleepRecord.userId, sleepRecord.wokeUp],
 					set: SLEEP_UPSERT_SET
@@ -266,14 +193,12 @@ export async function listGoogleSleepNights(
 	timeZone: string,
 	range?: NightRange
 ): Promise<GoogleSleepNight[]> {
-	const startExpr = sql`coalesce(${healthDataPoint.startTime}, ${healthDataPoint.recordTimestamp})`;
-	const night = sql<string>`to_char((${startExpr} at time zone ${timeZone}::text) - interval '5 hours', 'YYYY-MM-DD')`;
+	const night = sql<string>`to_char((${healthDataPoint.recordTimestamp} at time zone ${timeZone}::text) - interval '5 hours', 'YYYY-MM-DD')`;
 	const bounds = range === undefined ? undefined : indexedNightBounds(timeZone, range);
 	const rows = await db
 		.select({
 			night,
-			recordTimestamp: healthDataPoint.recordTimestamp,
-			startTime: healthDataPoint.startTime,
+			startTime: healthDataPoint.recordTimestamp,
 			endTime: healthDataPoint.endTime,
 			primaryValue: healthDataPoint.primaryValue,
 			sleepInBedSeconds: healthDataPoint.sleepInBedSeconds,
@@ -287,6 +212,7 @@ export async function listGoogleSleepNights(
 			and(
 				eq(healthDataPoint.userId, userId),
 				eq(healthDataPoint.dataType, 'sleep'),
+				isNotNull(healthDataPoint.endTime),
 				bounds === undefined ? undefined : gte(healthDataPoint.recordTimestamp, bounds.start),
 				bounds === undefined ? undefined : lt(healthDataPoint.recordTimestamp, bounds.end),
 				range === undefined ? undefined : gte(night, range.from),
@@ -297,14 +223,8 @@ export async function listGoogleSleepNights(
 		.limit(MAX_LISTED_RECORDS);
 
 	return rows.reverse().flatMap((row) => {
-		const startTime = (row.startTime ?? row.recordTimestamp).getTime();
-		const endTime =
-			row.endTime?.getTime() ??
-			(row.sleepInBedSeconds !== null && row.sleepInBedSeconds > 0
-				? startTime + row.sleepInBedSeconds * 1000
-				: row.primaryValue !== null
-					? startTime + row.primaryValue * 60_000
-					: startTime);
+		const startTime = row.startTime.getTime();
+		const endTime = row.endTime!.getTime();
 		const spanSeconds = Math.max(0, (endTime - startTime) / 1000);
 		const timeInBedSeconds =
 			row.sleepInBedSeconds !== null && row.sleepInBedSeconds > 0

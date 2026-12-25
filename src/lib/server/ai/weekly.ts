@@ -17,20 +17,10 @@ export interface DueWeeklySummary {
 	subject: string;
 }
 
-const hourFormatters = new Map<string, Intl.DateTimeFormat>();
-
 function localHour(timeZone: string, now: Date): number {
-	let formatter = hourFormatters.get(timeZone);
-	if (formatter === undefined) {
-		formatter = new Intl.DateTimeFormat('en-GB', {
-			timeZone,
-			hour: '2-digit',
-			hourCycle: 'h23'
-		});
-		if (hourFormatters.size < 1_000) hourFormatters.set(timeZone, formatter);
-	}
-	const hour = formatter.formatToParts(now).find((part) => part.type === 'hour')?.value;
-	return Number(hour);
+	return Number(
+		new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now)
+	);
 }
 
 export async function findDueWeeklySummaries(
@@ -41,8 +31,7 @@ export async function findDueWeeklySummaries(
 		.select({
 			userId: user.id,
 			timeZone: csvSettings.timeZone,
-			locale: aiSettings.locale,
-			enabled: aiSettings.enabled
+			locale: aiSettings.locale
 		})
 		.from(user)
 		.leftJoin(aiSettings, eq(aiSettings.userId, user.id))
@@ -93,7 +82,6 @@ export async function runWeeklyAiJob(
 			await generateInsight(db, ai, account.userId, 'weekly', account.subject, {
 				timeZone: account.timeZone,
 				today: account.today,
-				day: account.today,
 				locale: account.locale,
 				countUsage: false
 			});

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 // Keeps the repo on one pinned Bun, `bun fmt` as the only formatter and ESLint as the only
-// full linter. CLAUDE.md explains why.
+// full linter. AGENTS.md explains why.
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
 

@@ -82,6 +82,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	vi.useRealTimers();
 });
 
 /** An ISO timestamp `days` before now, at a fixed UTC hour so local dates are predictable. */
@@ -649,6 +650,8 @@ describe('Google Health synchronization', () => {
 	});
 
 	it('splits a roll-up window longer than Google accepts into several requests', async () => {
+		// One date throughout, even when midnight passes while it runs.
+		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
 		const userId = await createUser(database.db);
 		const connectionId = await connect(userId);
 		await sync(connectionId);

@@ -32,6 +32,7 @@
 	let lagDays = $state<0 | 1>(0);
 	let width = $state(0);
 	let active = $state<number | null>(null);
+	let chosenByKeyboard = false;
 
 	const leftMetric = $derived.by(() => {
 		if (leftKey) {
@@ -122,6 +123,13 @@
 		if (points.length === 0) return;
 		const offset = clientX - target.getBoundingClientRect().left - LEFT;
 		active = Math.min(points.length - 1, Math.max(0, Math.floor(offset / step)));
+		chosenByKeyboard = false;
+	}
+
+	// Browsers also send pointerleave when the page moves under a mouse that is not moving.
+	// That must not clear the day a keyboard user is reading.
+	function onpointerleave(): void {
+		if (!chosenByKeyboard) active = null;
 	}
 
 	// What a screen reader announces for the inspected day.
@@ -150,6 +158,7 @@
 		if (next === undefined) return;
 		event.preventDefault();
 		active = Math.min(last, Math.max(0, next));
+		chosenByKeyboard = true;
 	}
 </script>
 
@@ -297,7 +306,7 @@
 						aria-hidden="true"
 						onpointermove={(event) => pick(event.clientX, event.currentTarget)}
 						onpointerdown={(event) => pick(event.clientX, event.currentTarget)}
-						onpointerleave={() => (active = null)}
+						{onpointerleave}
 					>
 						{#if width > 0}
 							{#each [0, 0.5, 1] as level (level)}

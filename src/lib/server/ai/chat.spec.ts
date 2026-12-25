@@ -3,6 +3,7 @@ import type { LanguageModelV4StreamPart, LanguageModelV4StreamResult } from '@ai
 import type { UIMessage } from 'ai';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { aiChat, aiChatMessage, sleepRecord, workout, workoutSet } from '../db/schema';
+import { addEntry, createGoal, setSchedule } from '../daily-goals';
 import { createTestDatabase, createUser, type TestDatabase } from '../testing/database';
 import { buildChatTools, deleteChat, getChat, listChats, streamChat } from './chat';
 import type { AiConfig, AiModel } from './config';
@@ -86,10 +87,12 @@ describe('AI chat', () => {
 			weightKg: 60,
 			reps: 5
 		});
-		const result = await buildChatTools(test.db, userId, 'UTC').compareSleep.execute?.(
-			{ by: 'training' },
-			{ toolCallId: 'call', messages: [], context: {} }
-		);
+		const result = await buildChatTools(
+			test.db,
+			userId,
+			'UTC',
+			'2026-12-21'
+		).compareSleep.execute?.({ by: 'training' }, { toolCallId: 'call', messages: [], context: {} });
 		expect(result).toMatchObject({
 			minimumNightsPerGroup: 10,
 			groups: [
@@ -236,7 +239,7 @@ describe('AI chat', () => {
 			didSnore: false,
 			snoreTimeSeconds: 0
 		});
-		const tools = buildChatTools(test.db, userId, 'UTC');
+		const tools = buildChatTools(test.db, userId, 'UTC', '2026-12-21');
 		expect(Object.keys(tools)).toEqual([
 			'sleepSummary',
 			'compareSleep',
@@ -259,6 +262,30 @@ describe('AI chat', () => {
 				{ toolCallId: 'call-2', messages: [], context: {} }
 			)
 		).rejects.toThrow('date range');
+	});
+
+	it('reads past goal days as finished and leaves out days still to come', async () => {
+		const goalId = await createGoal(test.db, userId, '2026-12-14', {
+			name: 'Walk',
+			unit: 'minutes',
+			target: 20
+		});
+		await setSchedule(test.db, userId, '2026-12-14', 127);
+		await addEntry(test.db, userId, '2026-12-21', { goalId, day: '2026-12-15', amount: 20 });
+		const { goalHistory } = buildChatTools(test.db, userId, 'UTC', '2026-12-21');
+		const read = (from: string, to: string) =>
+			goalHistory.execute?.({ from, to }, { toolCallId: 'call-1', messages: [], context: {} });
+
+		expect(await read('2026-12-15', '2026-12-16')).toMatchObject({
+			days: [{ status: 'done' }, { status: 'missed' }],
+			currentStreak: 0
+		});
+		expect(await read('2026-12-20', '2026-12-27')).toMatchObject({
+			days: [
+				{ day: '2026-12-20', status: 'missed' },
+				{ day: '2026-12-21', status: 'in-progress' }
+			]
+		});
 	});
 
 	it('keeps a chat below the 200-message ceiling', async () => {

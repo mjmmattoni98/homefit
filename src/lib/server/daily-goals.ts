@@ -459,15 +459,17 @@ export async function loadGoalDay(
 	};
 }
 
+/** The `days` days ending `lastDay`. Only `today` can still be open; an earlier day is missed. */
 export async function loadGoalHistory(
 	db: Database,
 	userId: string,
 	today: string,
-	days: number
+	days: number,
+	lastDay = today
 ): Promise<GoalHistory> {
 	const { goals, schedule } = await cachedLoadRules(db, userId);
 	// Streaks may reach back past the window, to the first goal.
-	const windowStart = dayFromNumber(dayNumber(today) - days + 1);
+	const windowStart = dayFromNumber(dayNumber(lastDay) - days + 1);
 	const first = firstGoalDay(goals);
 	const from = first !== null && first < windowStart ? first : windowStart;
 
@@ -482,7 +484,7 @@ export async function loadGoalHistory(
 			and(
 				eq(dailyGoalEntry.userId, userId),
 				gte(dailyGoalEntry.day, from),
-				lte(dailyGoalEntry.day, today)
+				lte(dailyGoalEntry.day, lastDay)
 			)
 		)
 		.groupBy(dailyGoalEntry.day, dailyGoalEntry.goalId);
@@ -496,5 +498,5 @@ export async function loadGoalHistory(
 		}
 		totals.set(row.goalId, row.total);
 	}
-	return summarizeHistory(goals, schedule, totalsByDay, today, days);
+	return summarizeHistory(goals, schedule, totalsByDay, today, days, lastDay);
 }

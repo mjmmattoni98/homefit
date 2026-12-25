@@ -209,7 +209,12 @@ async function sleepRange(
 	};
 }
 
-export function buildChatTools(db: Database, userId: string, timeZone: string): ToolSet {
+export function buildChatTools(
+	db: Database,
+	userId: string,
+	timeZone: string,
+	today: string
+): ToolSet {
 	return {
 		sleepSummary: tool({
 			description: 'Summarize Sleep Cycle sleep and training for an inclusive local-date range.',
@@ -308,8 +313,10 @@ export function buildChatTools(db: Database, userId: string, timeZone: string): 
 			description: 'Read daily goal completion, planned/rest days, and streaks.',
 			inputSchema: rangeSchema,
 			execute: async ({ from, to }) => {
-				const days = requireDateRange(from, to);
-				return loadGoalHistory(db, userId, to, days);
+				// Days still to come would read as missed.
+				const lastDay = to > today ? today : to;
+				const days = requireDateRange(from, lastDay);
+				return loadGoalHistory(db, userId, today, days, lastDay);
 			}
 		})
 	};
@@ -332,7 +339,7 @@ export async function streamChat(
 	try {
 		prepared = await prepareChat(db, userId, chatId, message);
 		const model = await ai.getModel();
-		const tools = buildChatTools(db, userId, context.timeZone);
+		const tools = buildChatTools(db, userId, context.timeZone, context.today);
 		const modelMessages = await convertToModelMessages(prepared.messages, { tools });
 		const result = streamText({
 			model,

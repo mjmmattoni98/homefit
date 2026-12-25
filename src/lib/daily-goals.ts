@@ -104,7 +104,7 @@ export interface HistoryDay {
 }
 
 export interface GoalHistory {
-	/** Oldest first, ending today. */
+	/** Oldest first, ending on the last day asked for. */
 	days: HistoryDay[];
 	currentStreak: number;
 	bestStreak: number;
@@ -184,24 +184,25 @@ export function firstGoalDay(goals: readonly GoalRules[]): string | null {
 }
 
 /**
- * Day statuses for the `days` days ending `today`, and the streaks: runs of done days in which
- * rest days and an unfinished today are skipped and a missed day starts over.
+ * Day statuses for the `days` days ending `lastDay`, and the streaks up to then: runs of done days
+ * in which rest days and an unfinished `today` are skipped and a missed day starts over.
  */
 export function summarizeHistory(
 	goals: readonly GoalRules[],
 	schedule: readonly ScheduleVersion[],
 	totalsByDay: ReadonlyMap<string, DayTotals>,
 	today: string,
-	days: number
+	days: number,
+	lastDay = today
 ): GoalHistory {
-	const todayNumber = dayNumber(today);
+	const lastNumber = dayNumber(lastDay);
 	const evaluate = (n: number) => {
 		const day = dayFromNumber(n);
 		return evaluateDay(goals, schedule, totalsByDay.get(day), day, today);
 	};
 
 	const window: HistoryDay[] = [];
-	for (let n = todayNumber - days + 1; n <= todayNumber; n++) {
+	for (let n = lastNumber - days + 1; n <= lastNumber; n++) {
 		const { day, status, allMet } = evaluate(n);
 		window.push({ day, status, allMet });
 	}
@@ -210,7 +211,7 @@ export function summarizeHistory(
 	let run = 0;
 	let best = 0;
 	if (first !== null) {
-		for (let n = dayNumber(first); n <= todayNumber; n++) {
+		for (let n = dayNumber(first); n <= lastNumber; n++) {
 			const { status } = evaluate(n);
 			if (status === 'done') {
 				run += 1;

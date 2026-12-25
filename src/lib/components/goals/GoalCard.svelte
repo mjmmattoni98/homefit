@@ -8,6 +8,7 @@
 		MAX_SPEED_KMH,
 		MIN_SPEED_KMH,
 		QUICK_AMOUNTS,
+		isAmount,
 		toSpeedTenths
 	} from '#lib/daily-goals.js';
 	import type { GoalProgress } from '#lib/server/daily-goals.js';
@@ -33,9 +34,6 @@
 	let custom = $state<number | null>(null);
 	// Captured once so typing a new speed is not reset when this goal's data refreshes.
 	let speed = $state<number | string | null>(untrack(() => goal.lastSpeedKmh));
-	const customValid = $derived(
-		custom !== null && Number.isInteger(custom) && custom >= 1 && custom <= MAX_AMOUNT
-	);
 	const unit = $derived(unitLabel(goal.unit));
 	const speedTenths = $derived(
 		!goal.tracksSpeed || speed === null || speed === ''
@@ -55,7 +53,7 @@
 
 	function addCustom(event: SubmitEvent) {
 		event.preventDefault();
-		if (custom === null || !customValid || !canAdd) return;
+		if (!isAmount(custom) || !canAdd) return;
 		addAmount(custom);
 		custom = null;
 	}
@@ -140,7 +138,7 @@
 				type="submit"
 				variant="secondary"
 				size="sm"
-				disabled={pending || !customValid || !canAdd}
+				disabled={pending || !isAmount(custom) || !canAdd}
 			>
 				{m.goals_add()}
 			</Button>

@@ -19,13 +19,17 @@ function night(day: string, bedHour: number): SleepNight {
 		sleepQuality: 80,
 		timeAsleepSeconds: 7 * 3600,
 		timeInBedSeconds: 8 * 3600,
+		asleepAfterSeconds: 600,
+		snoreTimeSeconds: 0,
 		notes: []
 	};
 }
 
 it('draws a night that starts in the afternoon, after a night shift', async () => {
 	render(CircadianSleepChart, {
-		circadian: summarizeCircadian([night('2026-10-01', 14), night('2026-10-02', 23)], 'UTC')
+		circadian: summarizeCircadian([night('2026-10-01', 14), night('2026-10-02', 23)], 'UTC'),
+		regularity: null,
+		latencyMin: 10
 	});
 	await expect.element(page.getByRole('slider')).toBeVisible();
 	// The axis spans a full day, so its first and last labels are the same time.
@@ -42,7 +46,9 @@ it('announces the hours in the chosen language', async () => {
 	setLocale('es', { reload: false });
 	try {
 		render(CircadianSleepChart, {
-			circadian: summarizeCircadian([night('2026-10-01', 22), night('2026-10-02', 23)], 'UTC')
+			circadian: summarizeCircadian([night('2026-10-01', 22), night('2026-10-02', 23)], 'UTC'),
+			regularity: null,
+			latencyMin: 10
 		});
 		await expect
 			.element(page.getByRole('slider'))

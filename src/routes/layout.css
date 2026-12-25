@@ -10,10 +10,6 @@
 /* Hallmark · dismissed F23 · every route sets its own <title> and the landing its description through svelte:head; app.html is only the shell */
 /* Hallmark · dismissed F25 · on a phone the exercise ledger gives way to the exercise picker, which lists the same exercises; the metric records table pins its date column while the other columns scroll */
 /* Hallmark · dismissed F19 · four weights are the type system: 400 body, 500 labels, 700 heads and 750 for the figure cut */
-/* Hallmark · dismissed kept · the Health category and all-metrics links are now the tabs on every Health page, built from a list, so the source no longer spells resolve() inline; every figure is still on the page, with numbers and units in separate spans, and 0%, 10%, 20% and 1% were the old chart's ticks and a scale bug in the before capture's demo data */
-/* Hallmark · reworded "Latest workouts → that night's sleep" to "Latest workouts and the night after" · 63 names the arrow */
-/* Hallmark · reworded "{from} – {to} · vs the previous {days} days" to "{from} to {to}, compared with the previous {days} days" · 19 names the en dash, with its two siblings and "65–79", "(0–100)" */
-/* Hallmark · reworded "{nights} · avg {average}%" to "{nights}, avg {average}%" · 63 names the dotted meta, with "{count} sets · last {date}" */
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn-svelte/tailwind.css';

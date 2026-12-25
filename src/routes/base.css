@@ -1,4 +1,4 @@
-/* What the Floor already decided. Imported into the base layer, so every utility still wins. */
+/* Defaults for plain elements. Imported into the base layer, so every utility still wins. */
 html,
 body {
 	overflow-x: clip;

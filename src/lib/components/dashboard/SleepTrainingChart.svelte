@@ -2,7 +2,13 @@
 	import { ChartCursor } from '#lib/chart-cursor.svelte.js';
 	import { CHART_COLORS } from '#lib/charts.js';
 	import { dayToDate } from '#lib/days.js';
-	import { formatCompact, formatDate, formatHours, formatNumber } from '#lib/format.js';
+	import {
+		formatCompact,
+		formatDate,
+		formatHours,
+		formatNumber,
+		formatWeekday
+	} from '#lib/format.js';
 	import { TREND_DAYS, type ChartPoint, type Granularity } from '#lib/overview.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { curveMonotoneX, line } from 'd3-shape';
@@ -65,7 +71,7 @@
 			: formatDate(time(point), { month: 'short', year: 'numeric' });
 	const pointLabel = (point: ChartPoint) => {
 		if (granularity === 'day') {
-			return formatDate(time(point), { weekday: 'short', day: 'numeric', month: 'short' });
+			return formatWeekday(time(point));
 		}
 		if (granularity === 'week') return m.week_of({ date: formatDate(time(point)) });
 		return formatDate(time(point), { month: 'long', year: 'numeric' });

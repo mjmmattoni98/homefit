@@ -4,12 +4,14 @@
  */
 export const TIME_ZONE_COOKIE = 'tz';
 
-/** The browser's IANA time zone, e.g. `Europe/Madrid`. */
-export function browserTimeZone(): string {
-	return Intl.DateTimeFormat().resolvedOptions().timeZone;
-}
-
-/** Stores `timeZone` in the cookie read by the server. */
-export function rememberTimeZone(timeZone: string): void {
+/**
+ * Tells the server the browser's time zone when `serverZone`, in which it dated what the page
+ * shows, is another one: on the first visit, or after travelling. True when the page should ask
+ * for its data again.
+ */
+export function adoptBrowserTimeZone(serverZone: string): boolean {
+	const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+	if (timeZone === serverZone) return false;
 	document.cookie = `${TIME_ZONE_COOKIE}=${encodeURIComponent(timeZone)}; path=/; max-age=31536000; samesite=lax`;
+	return true;
 }

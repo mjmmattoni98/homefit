@@ -8,6 +8,8 @@
 	import { formatCompact } from '#lib/format.js';
 	import { metricLabel } from '#lib/google-health/labels.js';
 	import {
+		drawsBars,
+		metricColor,
 		summaryNumber,
 		type HealthCategory,
 		type HealthMetric,
@@ -33,17 +35,9 @@
 
 	// Sleep is drawn in moonlight; the page puts it on a night panel.
 	const night = $derived(metric.category === 'sleep');
-	// The sun is kept for training and the day's activity; other measurements are drawn in ink.
-	const color = $derived(
-		night
-			? 'var(--color-sleep)'
-			: metric.category === 'activity'
-				? 'var(--color-sun)'
-				: 'var(--color-ink-2)'
-	);
 	// Daily totals are bars from zero; levels (a weight, a resting rate) are a line that is not
 	// anchored at zero, so a change of a few units stays visible.
-	const bars = $derived(metric.aggregation === 'sum' || metric.aggregation === 'duration');
+	const bars = $derived(drawsBars(metric.aggregation));
 
 	const chartUnit = $derived(metric.aggregation === 'duration' ? 'h' : metric.primaryUnit);
 	const label = $derived(metricLabel(metric.dataType));
@@ -69,7 +63,7 @@
 				label.toLowerCase().includes(chartUnit.toLowerCase())
 					? label
 					: `${label} (${chartUnit})`,
-			color
+			color: metricColor(metric.category)
 		}
 	} satisfies Chart.ChartConfig);
 

@@ -17,7 +17,7 @@ function summary(localDate: string, value: number): HealthSummary {
 }
 
 describe('compareHealthMetrics', () => {
-	it('aligns two daily series on the same day and computes Pearson r and split difference', () => {
+	it('aligns two daily series on the same day and reports no correlation for a short one', () => {
 		const steps = [
 			summary('2026-04-01', 4000),
 			summary('2026-04-02', 6000),

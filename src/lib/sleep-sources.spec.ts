@@ -17,6 +17,8 @@ function scNight(
 		sleepQuality: quality,
 		timeAsleepSeconds: asleepMin * 60,
 		timeInBedSeconds: inBedMin * 60,
+		asleepAfterSeconds: 600,
+		snoreTimeSeconds: 0,
 		notes: []
 	};
 }
@@ -104,6 +106,15 @@ describe('compareSleepSources', () => {
 });
 
 describe('source availability in the selected period', () => {
+	it('pairs a tracker left running with a sleep dated two evenings later', () => {
+		const sc = scNight('2026-03-31', '2026-04-01T04:59:00Z', '2026-04-02T08:30:00Z', 420, 1651);
+		const gh = ghNight('2026-04-02', '2026-04-02T05:00:00Z', '2026-04-02T08:30:00Z', 200, 210);
+		expect(compareSleepSources([sc], [gh], 'UTC')).toMatchObject({
+			sharedNights: 1,
+			points: [{ night: '2026-03-31' }]
+		});
+	});
+
 	it('distinguishes older Sleep Cycle history from current Google sleep', () => {
 		const old = scNight('2026-04-01', '2026-04-01T22:00:00Z', '2026-04-02T06:00:00Z', 420, 480);
 		const current = ghNight('2026-11-08', '2026-11-08T22:00:00Z', '2026-11-09T06:00:00Z', 420, 480);
@@ -113,7 +124,7 @@ describe('source availability in the selected period', () => {
 			googleHealth: { nights: 1, latestNight: '2026-11-08' }
 		});
 		expect(result.sharedNights).toBe(0);
-		expect(result.points[0].googleAsleepMin).toBe(420);
+		expect(result.points[0].googleHealth?.asleepMin).toBe(420);
 	});
 
 	it('reports no main nights when the only source records are short naps', () => {
@@ -133,8 +144,8 @@ describe('source availability in the selected period', () => {
 		];
 		const result = compareSleepSources(sc, gh, 'Europe/Madrid');
 		const matched = result.points.find((p) => p.night === '2026-10-10');
-		expect(matched?.googleAsleepMin).toBe(300);
+		expect(matched?.googleHealth?.asleepMin).toBe(300);
 		// 22:00 UTC in Madrid (CEST, UTC+2) is 00:00 local -> 360 min after 18:00.
-		expect(matched?.sleepCycleBedMinute).toBe(360);
+		expect(matched?.sleepCycle?.bedMinute).toBe(360);
 	});
 });

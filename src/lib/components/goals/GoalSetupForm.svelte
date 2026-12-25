@@ -1,7 +1,14 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { MAX_AMOUNT, WORKWEEK_MASK, type GoalUnit, type NewGoal } from '#lib/daily-goals.js';
+	import {
+		MAX_AMOUNT,
+		WORKWEEK_MASK,
+		isAmount,
+		isGoalName,
+		type GoalUnit,
+		type NewGoal
+	} from '#lib/daily-goals.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import XIcon from '@lucide/svelte/icons/x';
 	import WeekdayPicker from './WeekdayPicker.svelte';
@@ -26,16 +33,7 @@
 	let weekdays = $state(WORKWEEK_MASK);
 
 	const valid = $derived(
-		drafts.length > 0 &&
-			drafts.every(
-				(draft) =>
-					draft.name.trim().length >= 1 &&
-					draft.name.trim().length <= 100 &&
-					draft.target !== null &&
-					Number.isInteger(draft.target) &&
-					draft.target >= 1 &&
-					draft.target <= MAX_AMOUNT
-			)
+		drafts.length > 0 && drafts.every((draft) => isGoalName(draft.name) && isAmount(draft.target))
 	);
 
 	function addDraft(unit: GoalUnit) {

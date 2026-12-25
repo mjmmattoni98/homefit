@@ -1,7 +1,14 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { GOAL_UNITS, MAX_AMOUNT, type GoalUnit, type NewGoal } from '#lib/daily-goals.js';
+	import {
+		GOAL_UNITS,
+		MAX_AMOUNT,
+		isAmount,
+		isGoalName,
+		type GoalUnit,
+		type NewGoal
+	} from '#lib/daily-goals.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import { unitName } from './labels.js';
@@ -20,22 +27,14 @@
 	let target = $state<number | null>(null);
 	let tracksSpeed = $state(false);
 
-	const trimmed = $derived(name.trim());
-	const valid = $derived(
-		trimmed.length >= 1 &&
-			trimmed.length <= 100 &&
-			target !== null &&
-			Number.isInteger(target) &&
-			target >= 1 &&
-			target <= MAX_AMOUNT
-	);
+	const valid = $derived(isGoalName(name) && isAmount(target));
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		if (!valid || target === null) return;
 		if (
 			await onadd({
-				name: trimmed,
+				name: name.trim(),
 				unit,
 				target,
 				...(unit === 'minutes' && tracksSpeed ? { tracksSpeed: true } : {})

@@ -10,15 +10,9 @@ import {
 } from 'ai';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import * as z from 'zod';
-import { weekdayIndex } from '#lib/daily-goals.js';
+import { weekdayIndex } from '#lib/days.js';
 import { MIN_COMPARED_NIGHTS, mean } from '#lib/stats.js';
-import {
-	mainNights,
-	recordsByDay,
-	sleepFactors,
-	summarizePeriod,
-	type Period
-} from '#lib/overview.js';
+import { mainNights, recordsByDay, sleepFactors, summarizePeriod } from '#lib/overview.js';
 import type { AiConfig } from './config';
 import { buildExerciseDigest } from './digests/exercise';
 import { hours, requireDateRange, round } from './digests/shared';
@@ -190,7 +184,7 @@ async function sleepRange(
 	const days = requireDateRange(from, to);
 	const dashboard = await loadDashboard(db, userId, timeZone);
 	const records = recordsByDay(dashboard.nights, dashboard.trainingDays);
-	const summary = summarizePeriod(records, to, days as Period);
+	const summary = summarizePeriod(records, to, days);
 	return {
 		from,
 		to,

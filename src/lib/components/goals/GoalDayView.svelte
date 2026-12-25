@@ -10,7 +10,7 @@
 		getGoals,
 		undoLastEntry
 	} from '#lib/remote/goals.remote.js';
-	import * as Empty from '#lib/components/ui/empty/index.js';
+	import Notice from '#lib/components/Notice.svelte';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import StatCard from '#lib/components/dashboard/StatCard.svelte';
@@ -22,11 +22,10 @@
 	import { dayFromNumber, dayNumber, dayToDate } from '#lib/days.js';
 	import { formatDate, formatNumber } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { browserTimeZone, rememberTimeZone } from '#lib/time-zone.js';
+	import { adoptBrowserTimeZone } from '#lib/time-zone.js';
 	import { cn } from '#lib/utils.js';
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import TargetIcon from '@lucide/svelte/icons/target';
 
 	let {
@@ -56,9 +55,7 @@
 	$effect(() => {
 		if (goalDay === undefined || timeZoneChecked) return;
 		timeZoneChecked = true;
-		const timeZone = browserTimeZone();
-		if (goalDay.timeZone !== timeZone) {
-			rememberTimeZone(timeZone);
+		if (adoptBrowserTimeZone(goalDay.timeZone)) {
 			void dayQuery?.refresh();
 			void historyQuery?.refresh();
 			void settingsQuery?.refresh();
@@ -114,19 +111,26 @@
 	<title>{m.goals_page_title()}: {m.app_name()}</title>
 </svelte:head>
 
+{#snippet suggestions(margin: string)}
+	{#if isToday}
+		<div class="{margin} empty:hidden">
+			<AiInsightCard
+				kind="goals"
+				subject=""
+				title={m.ai_goals_title()}
+				description={m.ai_goals_description()}
+				action={m.ai_goals_action()}
+			/>
+		</div>
+	{/if}
+{/snippet}
+
 {#if hasError}
-	<Empty.Root class="mt-10 border border-rule">
-		<Empty.Header>
-			<Empty.Media variant="icon"><DatabaseIcon /></Empty.Media>
-			<Empty.Title>{m.data_error_title()}</Empty.Title>
-			<Empty.Description>{m.data_error_description()}</Empty.Description>
-		</Empty.Header>
-		<Empty.Content>
-			<a href={dayHref()} class={buttonVariants({ variant: 'outline' })}>
-				{m.goals_back_to_today()}
-			</a>
-		</Empty.Content>
-	</Empty.Root>
+	<Notice title={m.data_error_title()} description={m.data_error_description()}>
+		<a href={dayHref()} class={buttonVariants({ variant: 'outline' })}>
+			{m.goals_back_to_today()}
+		</a>
+	</Notice>
 {:else if goalDay === undefined || history === undefined || settings === undefined}
 	<div class="flex flex-col gap-6 pt-7" aria-busy="true">
 		<Skeleton class="h-10 w-48" />
@@ -137,27 +141,10 @@
 	<div class="pt-7">
 		<h1 class="text-4xl">{heading}</h1>
 	</div>
-	<Empty.Root class="mt-10 border border-rule">
-		<Empty.Header>
-			<Empty.Media variant="icon"><TargetIcon /></Empty.Media>
-			<Empty.Title>{m.goals_empty_title()}</Empty.Title>
-			<Empty.Description>{m.goals_empty_desc()}</Empty.Description>
-		</Empty.Header>
-		<Empty.Content>
-			<Button onclick={() => (manageOpen = true)}>{m.goals_empty_cta()}</Button>
-		</Empty.Content>
-	</Empty.Root>
-	{#if isToday}
-		<div class="mt-8 empty:hidden">
-			<AiInsightCard
-				kind="goals"
-				subject=""
-				title={m.ai_goals_title()}
-				description={m.ai_goals_description()}
-				action={m.ai_goals_action()}
-			/>
-		</div>
-	{/if}
+	<Notice icon={TargetIcon} title={m.goals_empty_title()} description={m.goals_empty_desc()}>
+		<Button onclick={() => (manageOpen = true)}>{m.goals_empty_cta()}</Button>
+	</Notice>
+	{@render suggestions('mt-8')}
 {:else}
 	{@const previous = dayFromNumber(dayNumber(goalDay.day) - 1)}
 	{@const next = dayFromNumber(dayNumber(goalDay.day) + 1)}
@@ -226,17 +213,7 @@
 	</section>
 
 	<!-- Logging comes first; suggestions follow the goals. -->
-	{#if isToday}
-		<div class="mt-14 empty:hidden">
-			<AiInsightCard
-				kind="goals"
-				subject=""
-				title={m.ai_goals_title()}
-				description={m.ai_goals_description()}
-				action={m.ai_goals_action()}
-			/>
-		</div>
-	{/if}
+	{@render suggestions('mt-14')}
 
 	<section
 		class="mt-16 grid gap-10 border-t border-rule pt-8 lg:grid-cols-[auto_minmax(0,1fr)]"

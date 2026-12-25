@@ -16,6 +16,8 @@ const scNights: ScNight[] = [
 		sleepQuality: 84,
 		timeInBedSeconds: 8 * 3600,
 		timeAsleepSeconds: 7.1 * 3600,
+		asleepAfterSeconds: 600,
+		snoreTimeSeconds: 0,
 		notes: []
 	},
 	{
@@ -25,6 +27,8 @@ const scNights: ScNight[] = [
 		sleepQuality: 88,
 		timeInBedSeconds: 8 * 3600,
 		timeAsleepSeconds: 7.4 * 3600,
+		asleepAfterSeconds: 600,
+		snoreTimeSeconds: 0,
 		notes: []
 	}
 ];

@@ -1,8 +1,7 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import AiChatView from '#lib/components/ai/AiChatView.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-
-	let { data } = $props();
 </script>
 
 <svelte:head>
@@ -10,6 +9,6 @@
 </svelte:head>
 
 <!-- Each chat gets its own view, so opening another one never keeps the last one's messages. -->
-{#key data.chatId}
-	<AiChatView chatId={data.chatId} />
+{#key page.params.id}
+	<AiChatView chatId={page.params.id} />
 {/key}

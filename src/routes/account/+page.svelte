@@ -143,7 +143,7 @@
 						</div>
 						<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
 							<Button type="submit" class="w-fit" disabled={pending !== null}>
-								{m.account_save()}
+								{m.save()}
 							</Button>
 							{@render feedback('profile')}
 						</div>

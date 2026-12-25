@@ -5,22 +5,21 @@
 	import { getCategories, getOverview } from '#lib/remote/health.remote.js';
 	import { getSleepWindow } from '#lib/remote/imports.remote.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
-	import * as Empty from '#lib/components/ui/empty/index.js';
+	import Notice from '#lib/components/Notice.svelte';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
 	import SleepSourcesChart from '#lib/components/dashboard/SleepSourcesChart.svelte';
 	import HealthCompareSection from '#lib/components/google-health/HealthCompareSection.svelte';
+	import HealthHeader from '#lib/components/google-health/HealthHeader.svelte';
 	import HealthMetricCard from '#lib/components/google-health/HealthMetricCard.svelte';
 	import HealthSyncBanner from '#lib/components/google-health/HealthSyncBanner.svelte';
 	import HealthTrendChart from '#lib/components/google-health/HealthTrendChart.svelte';
-	import { dayFromNumber, dayNumber } from '#lib/days.js';
 	import { categoryLabel, metricLabel } from '#lib/google-health/labels.js';
 	import { formatRecordedDate, summaryNumber } from '#lib/google-health/view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { compareSleepSources } from '#lib/sleep-sources.js';
 	import { cn } from '#lib/utils.js';
 	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
 
 	const OVERVIEW_DAYS = 30;
 	const SLEEP_PERIODS = [30, 90, 365] as const;
@@ -36,7 +35,6 @@
 	);
 
 	const overview = $derived(overviewQuery.current);
-	const categories = $derived(categoriesQuery.current ?? []);
 	// Keep the last period on screen while the next one loads, so the panel does not collapse.
 	let lastSleep: { days: number; data: SleepWindow } | null = null;
 	const sleep = $derived.by(() => {
@@ -47,16 +45,9 @@
 
 	const sleepComparison = $derived.by(() => {
 		if (sleep === null) return null;
-		const { days, data } = sleep;
+		const { data } = sleep;
 		if (data.nights.length === 0 && data.googleSleepNights.length === 0) return null;
-		const from = dayFromNumber(dayNumber(data.today) - days + 1);
-		return compareSleepSources(
-			data.nights,
-			data.googleSleepNights,
-			data.timeZone,
-			from,
-			data.today
-		);
+		return compareSleepSources(data.nights, data.googleSleepNights, data.timeZone);
 	});
 	const sleepFailed = $derived(sleepQuery?.error !== undefined);
 	const retrySleep = () => void sleepQuery?.refresh().catch(() => {});
@@ -82,9 +73,6 @@
 	const dayMetrics = $derived(overview?.metrics.filter((metric) => metric.category !== 'sleep'));
 	const nightMetrics = $derived(overview?.metrics.filter((metric) => metric.category === 'sleep'));
 
-	const TAB =
-		'flex h-10 items-center px-3 text-[0.9375rem] font-medium whitespace-nowrap text-ink-3 transition-colors duration-(--dur-micro) hover:text-foreground focus-visible:-outline-offset-2';
-
 	// The metric, its trend, the latest figure and the last change; on phones the trend and the
 	// change drop to a second line under the metric and the figure.
 	const LEDGER =
@@ -95,41 +83,11 @@
 	<title>{m.health_overview_title()}: {m.app_name()}</title>
 </svelte:head>
 
-<div
-	class="flex flex-col gap-4 border-b border-rule pt-7 pb-3 lg:flex-row lg:items-end lg:justify-between"
->
-	<div class="min-w-0">
-		<h1 class="text-4xl">{m.health_overview_title()}</h1>
-		<p class="mt-1.5 text-sm text-ink-3">{m.health_overview_description()}</p>
-	</div>
-	<nav aria-label={m.nav_health()} class="-mx-4 min-w-0 overflow-x-auto px-4 md:mx-0 md:px-0">
-		<ul class="flex w-max shadow-[inset_0_-1px_0_var(--color-rule)]">
-			<li>
-				<a
-					href={resolve('/dashboard/health')}
-					aria-current="page"
-					class={cn(TAB, 'text-foreground shadow-[inset_0_-2px_0_var(--color-sun)]')}
-				>
-					{m.nav_overview()}
-				</a>
-			</li>
-			{#each categories as item (item.category)}
-				<li>
-					<a
-						href={resolve('/dashboard/health/[category]', { category: item.category })}
-						class={TAB}
-					>
-						{categoryLabel(item.category)}
-						<span class="ml-1.5 text-sm font-normal text-ink-3">{item.count}</span>
-					</a>
-				</li>
-			{/each}
-			<li>
-				<a href={resolve('/dashboard/health/metrics')} class={TAB}>{m.nav_all_metrics()}</a>
-			</li>
-		</ul>
-	</nav>
-</div>
+<HealthHeader
+	current="overview"
+	title={m.health_overview_title()}
+	description={m.health_overview_description()}
+/>
 
 <HealthSyncBanner />
 
@@ -147,24 +105,11 @@
 		<Skeleton class="mt-16 h-72 w-full lg:w-7/12" />
 	</div>
 {:else if hasError}
-	<Empty.Root class="mt-10 border border-rule">
-		<Empty.Header>
-			<Empty.Media variant="icon"><DatabaseIcon /></Empty.Media>
-			<Empty.Title>{m.health_query_error_title()}</Empty.Title>
-			<Empty.Description>{m.health_query_error_description()}</Empty.Description>
-		</Empty.Header>
-	</Empty.Root>
+	<Notice title={m.health_query_error_title()} description={m.health_query_error_description()} />
 {:else if overview === undefined || overview.metrics.length === 0}
-	<Empty.Root class="mt-10 border border-rule">
-		<Empty.Header>
-			<Empty.Media variant="icon"><DatabaseIcon /></Empty.Media>
-			<Empty.Title>{m.health_no_data_title()}</Empty.Title>
-			<Empty.Description>{m.health_no_data_description()}</Empty.Description>
-		</Empty.Header>
-		<Empty.Content>
-			<a href={resolve('/dashboard/import')} class={buttonVariants()}>{m.health_no_data_cta()}</a>
-		</Empty.Content>
-	</Empty.Root>
+	<Notice title={m.health_no_data_title()} description={m.health_no_data_description()}>
+		<a href={resolve('/dashboard/import')} class={buttonVariants()}>{m.health_no_data_cta()}</a>
+	</Notice>
 {:else}
 	<!-- The latest of each measurement as a ledger: one row per metric, its last 30 days drawn
 	     across the middle. -->
@@ -291,5 +236,5 @@
 		</div>
 	{/if}
 
-	<HealthCompareSection metrics={overview.metrics} />
+	<HealthCompareSection metrics={overview.metrics} days={OVERVIEW_DAYS} />
 {/if}

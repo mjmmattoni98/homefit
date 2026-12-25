@@ -86,14 +86,10 @@ describe('Google Health view helpers', () => {
 		).toBe(1.5);
 	});
 
-	it('builds bounded date ranges and validates route literals', () => {
+	it('builds date ranges and validates route literals', () => {
 		expect(dateRange('2026-08-20', 30)).toEqual({
 			fromDate: '2026-07-22',
 			toDate: '2026-08-20'
-		});
-		expect(dateRange('0001-01-01', 365)).toEqual({
-			fromDate: '0001-01-01',
-			toDate: '0001-01-01'
 		});
 		expect(isHealthCategory('nutrition')).toBe(true);
 		expect(isHealthCategory('private')).toBe(false);

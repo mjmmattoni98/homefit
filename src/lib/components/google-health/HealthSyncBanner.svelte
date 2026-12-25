@@ -8,15 +8,14 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { formatDateLong } from '#lib/format.js';
+	import { STATUS_POLL_INTERVAL_MS, isWorking } from '#lib/google-health/view.js';
 	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
 
 	// Background jobs and other tabs change what these pages show. Poll the cheap status query, and
 	// refresh every health query when the connection appears, disappears, changes status or syncs.
 	// While the worker is importing, retrying or deleting, refresh everything more often so the
 	// page follows its progress.
-	const STATUS_POLL_INTERVAL_MS = 30_000;
 	const IMPORT_REFRESH_INTERVAL_MS = 15_000;
-	const ACTIVE_STATUSES = new Set<string>(['backfilling', 'delayed', 'deleting']);
 
 	const connectionQuery = $derived(page.data.googleHealthEnabled ? getConnectionStatus() : null);
 
@@ -28,10 +27,9 @@
 
 	$effect(() => {
 		if (!page.data.googleHealthEnabled) return;
-		const interval =
-			status !== undefined && ACTIVE_STATUSES.has(status)
-				? setInterval(() => void refreshAll(), IMPORT_REFRESH_INTERVAL_MS)
-				: setInterval(() => void connectionQuery?.refresh(), STATUS_POLL_INTERVAL_MS);
+		const interval = isWorking(status)
+			? setInterval(() => void refreshAll(), IMPORT_REFRESH_INTERVAL_MS)
+			: setInterval(() => void connectionQuery?.refresh(), STATUS_POLL_INTERVAL_MS);
 		return () => clearInterval(interval);
 	});
 

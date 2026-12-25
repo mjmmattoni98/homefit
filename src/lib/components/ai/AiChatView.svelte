@@ -6,7 +6,7 @@
 	import { formatDate } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { parseChatText, type TextRun } from './chat-text.js';
-	import { deleteChat, getAiStatus, getChat, listChats } from '#lib/remote/ai.remote.js';
+	import { deleteChat, getChat, listChats } from '#lib/remote/ai.remote.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
@@ -22,11 +22,8 @@
 
 	let { chatId = null }: { chatId?: string | null } = $props();
 
-	const statusQuery = getAiStatus();
-	const status = $derived(statusQuery.current);
-	const visible = $derived(status?.configured === true && status.enabled);
-	const chatsQuery = $derived(visible ? listChats() : null);
-	const savedQuery = $derived(visible && chatId ? getChat(chatId) : null);
+	const chatsQuery = listChats();
+	const savedQuery = $derived(chatId ? getChat(chatId) : null);
 	let activeChatId = $state<string | null>(null);
 	let chat = $state.raw<Chat | null>(null);
 	let prompt = $state('');
@@ -67,7 +64,7 @@
 				})
 			}),
 			onFinish: async ({ isAbort, isError }) => {
-				await chatsQuery?.refresh();
+				await chatsQuery.refresh();
 				// Only finished answers are saved, so opening the saved chat now would lose this one.
 				if (isAbort || isError) return;
 				if (chatId === null && activeChatId !== null) {
@@ -197,7 +194,7 @@
 			</a>
 		</div>
 		<div class="flex min-h-0 flex-col gap-1 overflow-y-auto">
-			{#each chatsQuery?.current ?? [] as item (item.id)}
+			{#each chatsQuery.current ?? [] as item (item.id)}
 				{@const active = item.id === chatId}
 				<div
 					class="group flex items-start gap-1 border-l-2 border-transparent pr-1 pl-2 data-[active=true]:border-sun"
@@ -262,12 +259,7 @@
 			</div>
 		</div>
 
-		{#if statusQuery.error !== undefined || (status !== undefined && !visible)}
-			<Alert.Root class="mt-8">
-				<AlertCircleIcon data-slot="icon" />
-				<Alert.Title>{m.ai_insight_unavailable()}</Alert.Title>
-			</Alert.Root>
-		{:else if chat === null && savedQuery?.error !== undefined}
+		{#if chat === null && savedQuery?.error !== undefined}
 			<Alert.Root class="mt-8">
 				<AlertCircleIcon data-slot="icon" />
 				<Alert.Title>{m.ai_chat_not_opened()}</Alert.Title>
@@ -280,7 +272,7 @@
 					</a>
 				</Alert.Action>
 			</Alert.Root>
-		{:else if status === undefined || chat === null}
+		{:else if chat === null}
 			<div class="mt-8 flex flex-col gap-4" aria-busy="true">
 				<Skeleton class="h-16 w-2/3" />
 				<Skeleton class="ml-auto h-16 w-2/3" />

@@ -1,10 +1,8 @@
 <script lang="ts">
+	import { LOCALE_NAMES } from '#lib/locale-names.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale, setLocale, locales } from '#lib/paraglide/runtime.js';
 	import { cn } from '#lib/utils.js';
-
-	const labels: Record<string, string> = { en: 'EN', es: 'ES' };
-	const names: Record<string, string> = { en: 'English', es: 'Español' };
 </script>
 
 <div
@@ -17,7 +15,7 @@
 			type="button"
 			onclick={() => setLocale(locale)}
 			aria-pressed={getLocale() === locale}
-			title={names[locale]}
+			title={LOCALE_NAMES[locale]}
 			lang={locale}
 			class={cn(
 				'h-8 px-2.5 whitespace-nowrap transition-colors duration-(--dur-micro)',
@@ -26,7 +24,7 @@
 					: 'text-ink-3 hover:text-foreground'
 			)}
 		>
-			{labels[locale] ?? locale.toUpperCase()}
+			{locale.toUpperCase()}
 		</button>
 	{/each}
 </div>

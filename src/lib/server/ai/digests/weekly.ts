@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
-import { dayFromNumber, dayNumber } from '#lib/days.js';
-import { recordsByDay, summarizePeriod, type Period } from '#lib/overview.js';
+import { dayFromNumber, dayNumber, localDate } from '#lib/days.js';
+import { recordsByDay, summarizePeriod } from '#lib/overview.js';
 import { mean } from '#lib/stats.js';
 import type { Database } from '../../db/types';
 import { loadDashboard } from '../../dashboard';
@@ -19,7 +19,7 @@ const HEALTH_TYPES = [
 ] as const;
 
 function periodShape(records: ReturnType<typeof recordsByDay>, from: string, to: string) {
-	const period = (dayNumber(to) - dayNumber(from) + 1) as Period;
+	const period = dayNumber(to) - dayNumber(from) + 1;
 	const summary = summarizePeriod(records, to, period);
 	return {
 		from,
@@ -73,14 +73,8 @@ export async function buildWeeklyDigest(
 	const records = recordsByDay(dashboard.nights, dashboard.trainingDays);
 	const current = periodShape(records, weekMonday, lastDay);
 	const previous = periodShape(records, previousFrom, dayFromNumber(dayNumber(weekMonday) - 1));
-	const formatter = new Intl.DateTimeFormat('en-CA', {
-		timeZone,
-		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit'
-	});
 	const currentWorkouts = recentWorkouts.filter((workout) => {
-		const day = formatter.format(workout.startTime);
+		const day = localDate(timeZone, workout.startTime);
 		return day >= weekMonday && day <= weekSunday;
 	});
 	const googleNights = dashboard.googleSleepNights.filter(

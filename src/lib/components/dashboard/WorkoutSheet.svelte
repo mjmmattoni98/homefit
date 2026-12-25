@@ -3,7 +3,7 @@
 	import type { WorkoutDetail } from '#lib/server/workouts.js';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import Measure from '#lib/components/Measure.svelte';
+	import StatCard from './StatCard.svelte';
 	import { formatDate, formatNumber } from '#lib/format.js';
 	import { formatDuration } from '#lib/google-health/view.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -99,30 +99,13 @@
 			<div class="px-6 pt-6 pb-12">
 				<!-- The workout's lead figures, then its sets as one small ledger per exercise. -->
 				<dl class="flex flex-wrap gap-x-10 gap-y-5">
-					<div class="flex min-w-0 flex-col gap-1">
-						<dt class="text-sm text-ink-3">{m.workout_duration()}</dt>
-						<dd>
-							<Measure
-								value={formatDuration((workout.endTime - workout.startTime) / 1000)}
-								class="text-4xl font-figure"
-								unitClass="ml-[0.2em] text-[0.45em] font-medium text-ink-3"
-							/>
-						</dd>
-					</div>
-					<div class="flex min-w-0 flex-col gap-1">
-						<dt class="text-sm text-ink-3">{m.sets()}</dt>
-						<dd class="text-4xl font-figure">{totals.sets}</dd>
-					</div>
-					<div class="flex min-w-0 flex-col gap-1">
-						<dt class="text-sm text-ink-3">{m.workout_volume()}</dt>
-						<dd>
-							<Measure
-								value="{formatNumber(totals.volume)} kg"
-								class="text-4xl font-figure"
-								unitClass="ml-[0.2em] text-[0.45em] font-medium text-ink-3"
-							/>
-						</dd>
-					</div>
+					<StatCard
+						size="md"
+						title={m.workout_duration()}
+						value={formatDuration((workout.endTime - workout.startTime) / 1000)}
+					/>
+					<StatCard size="md" title={m.sets()} value={String(totals.sets)} />
+					<StatCard size="md" title={m.workout_volume()} value="{formatNumber(totals.volume)} kg" />
 				</dl>
 				{#if workout.description}
 					<p class="mt-6 whitespace-pre-line text-ink-2">{workout.description}</p>

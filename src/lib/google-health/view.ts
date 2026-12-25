@@ -1,4 +1,4 @@
-import { dayToDate } from '#lib/days.js';
+import { dayFromNumber, dayNumber, dayToDate } from '#lib/days.js';
 import { formatDateLong, formatNumber } from '#lib/format.js';
 import {
 	HEALTH_CATEGORIES,
@@ -8,9 +8,6 @@ import {
 } from './types';
 
 export type { HealthCategory, HealthMetric, HealthSummary };
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const MIN_LOCAL_DATE_EPOCH_MS = -62_135_596_800_000;
 
 export function isHealthCategory(value: string): value is HealthCategory {
 	return (HEALTH_CATEGORIES as readonly string[]).includes(value);
@@ -102,17 +99,28 @@ export function trendDelta(
 	return values.length < 2 ? null : values.at(-1)! - values.at(-2)!;
 }
 
-export function dateRange(
-	toDate: string,
-	days: number
-): { fromDate: string; toDate: string } | null {
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(toDate) || !Number.isSafeInteger(days) || days < 1) {
-		return null;
-	}
-	const toEpoch = new Date(`${toDate}T00:00:00.000Z`).getTime();
-	if (!Number.isFinite(toEpoch)) return null;
-	const fromEpoch = Math.max(MIN_LOCAL_DATE_EPOCH_MS, toEpoch - (days - 1) * DAY_MS);
-	return { fromDate: new Date(fromEpoch).toISOString().slice(0, 10), toDate };
+/** The `days` days ending on `toDate`. */
+export function dateRange(toDate: string, days: number): { fromDate: string; toDate: string } {
+	return { fromDate: dayFromNumber(dayNumber(toDate) - days + 1), toDate };
+}
+
+/** Moonlight for sleep, sun for the day's activity and ink for every other measurement. */
+export function metricColor(category: HealthCategory | undefined): string {
+	if (category === 'sleep') return 'var(--color-sleep)';
+	return category === 'activity' ? 'var(--color-sun)' : 'var(--color-ink-2)';
+}
+
+/** Whether a metric is a daily total, drawn as bars from zero, rather than a level. */
+export function drawsBars(aggregation: HealthMetric['aggregation']): boolean {
+	return aggregation === 'sum' || aggregation === 'duration';
+}
+
+/** How often to read the connection while nothing is being imported. */
+export const STATUS_POLL_INTERVAL_MS = 30_000;
+
+/** Whether the background worker is importing, retrying or deleting, so its progress moves on. */
+export function isWorking(status: string | undefined): boolean {
+	return status === 'backfilling' || status === 'delayed' || status === 'deleting';
 }
 
 export function payloadPath(path: readonly string[], valueLabel: string): string {

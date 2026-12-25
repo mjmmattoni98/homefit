@@ -35,10 +35,10 @@ export interface TrainingDay {
 	day: string;
 	workouts: number;
 	volume: number;
-	workingSets?: number;
-	hardSets?: number;
+	workingSets: number;
+	hardSets: number;
 	meanRpe?: number;
-	latestEndTime?: number;
+	latestEndTime: number;
 }
 
 /** One workout's sets of a single exercise, summarized for progression charts. */

@@ -30,24 +30,21 @@ function eveningTimeFormatter(timeZone: string): Intl.DateTimeFormat {
 
 export type SleepSourceMetric = 'asleep' | 'inBed' | 'efficiency' | 'timing';
 
+/** What one source measured on a night. */
+export interface SourceNight {
+	asleepMin: number;
+	inBedMin: number;
+	/** Share of the time in bed spent asleep (0–100), or null without time in bed. */
+	efficiency: number | null;
+	/** Bedtime and wake-up in continuous evening minutes (18:00 = 0, 00:00 = 360, 08:00 = 840). */
+	bedMinute: number;
+	wakeMinute: number;
+}
+
 export interface PairedSleepNight {
 	night: string;
-	sleepCycle: SleepNight | null;
-	googleHealth: GoogleSleepNight | null;
-	/** Minutes asleep reported by Sleep Cycle vs Google Health. */
-	sleepCycleAsleepMin: number | null;
-	googleAsleepMin: number | null;
-	/** Minutes in bed reported by Sleep Cycle vs Google Health. */
-	sleepCycleInBedMin: number | null;
-	googleInBedMin: number | null;
-	/** Sleep efficiency (0–100) = asleep / inBed. */
-	sleepCycleEfficiency: number | null;
-	googleEfficiency: number | null;
-	/** Bedtime and wake-up in continuous evening minutes (18:00 = 0, 00:00 = 360, 08:00 = 840). */
-	sleepCycleBedMinute: number | null;
-	sleepCycleWakeMinute: number | null;
-	googleBedMinute: number | null;
-	googleWakeMinute: number | null;
+	sleepCycle: SourceNight | null;
+	googleHealth: SourceNight | null;
 }
 
 export interface SleepSourcesSummary {
@@ -123,6 +120,24 @@ function overlapSeconds(startA: number, endA: number, startB: number, endB: numb
 	return Math.max(0, Math.min(endA, endB) - Math.max(startA, startB)) / 1000;
 }
 
+function measure(
+	night: Pick<SleepNight, 'timeAsleepSeconds' | 'timeInBedSeconds'>,
+	start: number,
+	end: number,
+	timeZone: string
+): SourceNight {
+	const bedMinute = eveningOffsetMinutes(start, timeZone);
+	const wakeMinute = eveningOffsetMinutes(end, timeZone);
+	return {
+		asleepMin: night.timeAsleepSeconds / 60,
+		inBedMin: night.timeInBedSeconds / 60,
+		efficiency:
+			night.timeInBedSeconds > 0 ? (night.timeAsleepSeconds / night.timeInBedSeconds) * 100 : null,
+		bedMinute,
+		wakeMinute: wakeMinute < bedMinute ? wakeMinute + DAY_MINUTES : wakeMinute
+	};
+}
+
 /**
  * Pairs main Sleep Cycle nights and main Google Health sleep sessions within `[from, to]`.
  * Sessions first match by physical time overlap (>= 60 min) so midnight boundary differences never
@@ -161,131 +176,44 @@ export function compareSleepSources(
 		}
 	}
 
-	// Index Google nights by start time so overlap matching stays O((N + M) log M) instead of O(N*M).
-	let maxGhDurationMs = 0;
-	const ghByStart = [...ghByNight.entries()]
-		.map(([key, gh], order) => {
-			const duration = gh.endTime - gh.startTime;
-			if (duration > maxGhDurationMs) maxGhDurationMs = duration;
-			return { key, gh, order };
-		})
-		.toSorted((a, b) => a.gh.startTime - b.gh.startTime || a.order - b.order);
-
-	const matchedGhNights = new Set<string>();
+	const unmatched = new Map(ghByNight);
 	const pairs: { night: string; sc: SleepNight | null; gh: GoogleSleepNight | null }[] = [];
 
-	for (const [nightKey, sc] of scByNight) {
-		const scStart = sc.wentToBed ?? sc.wokeUp - sc.timeInBedSeconds * 1000;
-		const scEnd = sc.wokeUp;
-
-		// Prefer direct overlap >= 60 minutes across any unmatched Google main night; otherwise exact nightKey.
-		let bestGh: GoogleSleepNight | null = null;
-		let bestGhKey: string | null = null;
-		let bestOverlap = 0;
-		let bestOrder = Number.POSITIVE_INFINITY;
-
-		const earliestStart = scStart - maxGhDurationMs;
-		let lo = 0;
-		let hi = ghByStart.length;
-		while (lo < hi) {
-			const mid = (lo + hi) >>> 1;
-			if (ghByStart[mid].gh.startTime < earliestStart) lo = mid + 1;
-			else hi = mid;
-		}
-
-		for (let i = lo; i < ghByStart.length; i += 1) {
-			const entry = ghByStart[i];
-			if (entry.gh.startTime >= scEnd) break;
-			if (matchedGhNights.has(entry.key)) continue;
-			const ov = overlapSeconds(scStart, scEnd, entry.gh.startTime, entry.gh.endTime);
-			if (ov >= 3600 && (ov > bestOverlap || (ov === bestOverlap && entry.order < bestOrder))) {
-				bestOverlap = ov;
-				bestOrder = entry.order;
-				bestGh = entry.gh;
-				bestGhKey = entry.key;
+	for (const [night, sc] of scByNight) {
+		let match: GoogleSleepNight | undefined;
+		let longest = 0;
+		// Any date can match: a tracker left running makes a sleep that began days before the other.
+		for (const gh of unmatched.values()) {
+			const overlap = overlapSeconds(sc.wentToBed, sc.wokeUp, gh.startTime, gh.endTime);
+			if (overlap >= 3600 && overlap > longest) {
+				longest = overlap;
+				match = gh;
 			}
 		}
-
-		if (!bestGh && ghByNight.has(nightKey) && !matchedGhNights.has(nightKey)) {
-			bestGh = ghByNight.get(nightKey) ?? null;
-			bestGhKey = nightKey;
-		}
-
-		if (bestGhKey !== null) matchedGhNights.add(bestGhKey);
-		pairs.push({ night: nightKey, sc, gh: bestGh });
+		match ??= unmatched.get(night);
+		if (match !== undefined) unmatched.delete(match.night);
+		pairs.push({ night, sc, gh: match ?? null });
 	}
-
-	for (const [ghKey, gh] of ghByNight) {
-		if (!matchedGhNights.has(ghKey)) {
-			pairs.push({ night: ghKey, sc: null, gh });
-		}
-	}
+	for (const [night, gh] of unmatched) pairs.push({ night, sc: null, gh });
 
 	pairs.sort((a, b) => (a.night < b.night ? -1 : a.night > b.night ? 1 : 0));
 
-	const points: PairedSleepNight[] = pairs.map(({ night, sc, gh }) => {
-		const scStart = sc ? (sc.wentToBed ?? sc.wokeUp - sc.timeInBedSeconds * 1000) : null;
-		const scAsleepMin = sc ? sc.timeAsleepSeconds / 60 : null;
-		const ghAsleepMin = gh ? gh.timeAsleepSeconds / 60 : null;
-		const scInBedMin = sc ? sc.timeInBedSeconds / 60 : null;
-		const ghInBedMin = gh ? gh.timeInBedSeconds / 60 : null;
-		const scEff =
-			sc && sc.timeInBedSeconds > 0 ? (sc.timeAsleepSeconds / sc.timeInBedSeconds) * 100 : null;
-		const ghEff =
-			gh && gh.timeInBedSeconds > 0 ? (gh.timeAsleepSeconds / gh.timeInBedSeconds) * 100 : null;
+	const points: PairedSleepNight[] = pairs.map(({ night, sc, gh }) => ({
+		night,
+		sleepCycle: sc && measure(sc, sc.wentToBed, sc.wokeUp, timeZone),
+		googleHealth: gh && measure(gh, gh.startTime, gh.endTime, timeZone)
+	}));
 
-		const scBed = scStart !== null ? eveningOffsetMinutes(scStart, timeZone) : null;
-		let scWake = sc ? eveningOffsetMinutes(sc.wokeUp, timeZone) : null;
-		if (scBed !== null && scWake !== null && scWake < scBed) scWake += DAY_MINUTES;
+	const shared = pairs.flatMap(({ sc, gh }) => (sc && gh ? [{ sc, gh }] : []));
+	const asleepDeltas = shared.map(
+		({ sc, gh }) => sc.timeAsleepSeconds / 60 - gh.timeAsleepSeconds / 60
+	);
 
-		const ghBed = gh ? eveningOffsetMinutes(gh.startTime, timeZone) : null;
-		let ghWake = gh ? eveningOffsetMinutes(gh.endTime, timeZone) : null;
-		if (ghBed !== null && ghWake !== null && ghWake < ghBed) ghWake += DAY_MINUTES;
-
-		return {
-			night,
-			sleepCycle: sc,
-			googleHealth: gh,
-			sleepCycleAsleepMin: scAsleepMin,
-			googleAsleepMin: ghAsleepMin,
-			sleepCycleInBedMin: scInBedMin,
-			googleInBedMin: ghInBedMin,
-			sleepCycleEfficiency: scEff,
-			googleEfficiency: ghEff,
-			sleepCycleBedMinute: scBed,
-			sleepCycleWakeMinute: scWake,
-			googleBedMinute: ghBed,
-			googleWakeMinute: ghWake
-		};
-	});
-
-	const shared = points.filter((p) => p.sleepCycle !== null && p.googleHealth !== null);
-	const sleepCycleOnlyNights = points.filter(
-		(p) => p.sleepCycle !== null && p.googleHealth === null
-	).length;
-	const googleOnlyNights = points.filter(
-		(p) => p.sleepCycle === null && p.googleHealth !== null
-	).length;
-
-	const scAsleepShared = shared.map((p) => p.sleepCycleAsleepMin!);
-	const ghAsleepShared = shared.map((p) => p.googleAsleepMin!);
-	const asleepDeltas = shared.map((p) => p.sleepCycleAsleepMin! - p.googleAsleepMin!);
-	const bedOffsets = shared.map((p) => {
-		const scStart =
-			p.sleepCycle!.wentToBed ?? p.sleepCycle!.wokeUp - p.sleepCycle!.timeInBedSeconds * 1000;
-		return (scStart - p.googleHealth!.startTime) / 60_000;
-	});
-	const wakeOffsets = shared.map((p) => (p.sleepCycle!.wokeUp - p.googleHealth!.endTime) / 60_000);
-
-	const withStages = points
-		.map((p) => p.googleHealth)
-		.filter(
-			(gh): gh is GoogleSleepNight =>
-				gh !== null &&
-				(gh.deepSeconds !== undefined ||
-					gh.lightSeconds !== undefined ||
-					gh.remSeconds !== undefined)
-		);
+	const withStages = pairs.flatMap(({ gh }) =>
+		gh?.deepSeconds !== undefined || gh?.lightSeconds !== undefined || gh?.remSeconds !== undefined
+			? [gh]
+			: []
+	);
 
 	const googleStages =
 		withStages.length === 0
@@ -309,14 +237,14 @@ export function compareSleepSources(
 		},
 		points,
 		sharedNights: shared.length,
-		sleepCycleOnlyNights,
-		googleOnlyNights,
-		meanSleepCycleAsleepMin: mean(scAsleepShared),
-		meanGoogleAsleepMin: mean(ghAsleepShared),
+		sleepCycleOnlyNights: scByNight.size - shared.length,
+		googleOnlyNights: ghByNight.size - shared.length,
+		meanSleepCycleAsleepMin: mean(shared.map(({ sc }) => sc.timeAsleepSeconds / 60)),
+		meanGoogleAsleepMin: mean(shared.map(({ gh }) => gh.timeAsleepSeconds / 60)),
 		asleepDeltaMin: mean(asleepDeltas),
 		asleepMeanAbsDiffMin: mean(asleepDeltas.map((d) => Math.abs(d))),
-		bedtimeOffsetMin: mean(bedOffsets),
-		wakeOffsetMin: mean(wakeOffsets),
+		bedtimeOffsetMin: mean(shared.map(({ sc, gh }) => (sc.wentToBed - gh.startTime) / 60_000)),
+		wakeOffsetMin: mean(shared.map(({ sc, gh }) => (sc.wokeUp - gh.endTime) / 60_000)),
 		googleStages
 	};
 }

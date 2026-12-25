@@ -8,7 +8,6 @@ import {
 	targetOn,
 	toSpeedTenths,
 	walkedKm,
-	weekdayIndex,
 	type DayTotals,
 	type GoalRules,
 	type ScheduleVersion
@@ -48,13 +47,6 @@ describe('walked distance', () => {
 				{ amount: 15, speedTenths: 40 }
 			])
 		).toBeCloseTo((10 * 3.5) / 60 + (15 * 4) / 60, 10);
-	});
-});
-
-describe('weekdayIndex', () => {
-	it('counts from Monday', () => {
-		expect(weekdayIndex('2026-11-02')).toBe(0);
-		expect(weekdayIndex('2026-11-08')).toBe(6);
 	});
 });
 

@@ -6,6 +6,7 @@
 	import { getAiStatus, listWeeklySummaries } from '#lib/remote/ai.remote.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
+	import Notice from '#lib/components/Notice.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
@@ -41,7 +42,6 @@
 	} from '#lib/overview.js';
 	import { compareSleepSources } from '#lib/sleep-sources.js';
 	import { browserTimeZone, rememberTimeZone } from '#lib/time-zone.js';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 
 	// Comparing nights with and without a factor needs a fair number of them; shorter periods use
@@ -267,24 +267,11 @@
 		<div class="bleed h-80 bg-night"></div>
 	</div>
 {:else if hasError}
-	<Empty.Root class="mt-10 border border-rule">
-		<Empty.Header>
-			<Empty.Media variant="icon"><DatabaseIcon /></Empty.Media>
-			<Empty.Title>{m.data_error_title()}</Empty.Title>
-			<Empty.Description>{m.data_error_description()}</Empty.Description>
-		</Empty.Header>
-	</Empty.Root>
+	<Notice title={m.data_error_title()} description={m.data_error_description()} />
 {:else if !hasData || summary === undefined}
-	<Empty.Root class="mt-10 border border-rule">
-		<Empty.Header>
-			<Empty.Media variant="icon"><DatabaseIcon /></Empty.Media>
-			<Empty.Title>{m.empty_title()}</Empty.Title>
-			<Empty.Description>{m.empty_desc()}</Empty.Description>
-		</Empty.Header>
-		<Empty.Content>
-			<a href={resolve('/dashboard/import')} class={buttonVariants()}>{m.empty_cta()}</a>
-		</Empty.Content>
-	</Empty.Root>
+	<Notice title={m.empty_title()} description={m.empty_desc()}>
+		<a href={resolve('/dashboard/import')} class={buttonVariants()}>{m.empty_cta()}</a>
+	</Notice>
 {:else}
 	<!-- The horizon: the period's training above the line, its nights below it. -->
 	<section class="bleed" aria-label={m.chart_title()}>

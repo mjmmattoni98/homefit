@@ -108,7 +108,7 @@
 			</Field.FieldGroup>
 			<Dialog.Footer>
 				<Button variant="outline" type="button" disabled={saving} onclick={() => (zoneOpen = false)}
-					>{m.google_health_cancel()}</Button
+					>{m.cancel()}</Button
 				>
 				<Button type="submit" disabled={saving}>
 					{#if saving}<Spinner data-icon="inline-start" stroke="currentColor" />{/if}

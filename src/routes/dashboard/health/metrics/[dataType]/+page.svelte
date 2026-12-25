@@ -4,7 +4,7 @@
 	import { page } from '$app/state';
 	import { getMetricRecords, getMetricTrend, getMetrics } from '#lib/remote/health.remote.js';
 	import type { RecordsCursor } from '#lib/server/google-health/records.js';
-	import * as Empty from '#lib/components/ui/empty/index.js';
+	import Notice from '#lib/components/Notice.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
@@ -24,7 +24,6 @@
 	} from '#lib/google-health/view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
 
 	const RANGE_DAYS = [7, 30, 90, 365] as const;
 	const RECORDS_PAGE_SIZE = 8;
@@ -33,6 +32,7 @@
 		const value = page.params.dataType;
 		return value !== undefined && isHealthDataType(value) ? value : null;
 	});
+	const title = $derived(dataType === null ? m.health_not_found_title() : metricLabel(dataType));
 	let rangeValue = $state('30');
 	const rangeDays = $derived(Number(rangeValue));
 
@@ -132,9 +132,7 @@
 </script>
 
 <svelte:head>
-	<title>
-		{dataType === null ? m.health_not_found_title() : metricLabel(dataType)}: {m.app_name()}
-	</title>
+	<title>{title}: {m.app_name()}</title>
 </svelte:head>
 
 <div class="border-b border-rule pt-7 pb-3">
@@ -161,13 +159,7 @@
 			{/if}
 		</ol>
 	</nav>
-	<h1 class="text-4xl">
-		{metric === undefined
-			? dataType === null
-				? m.health_not_found_title()
-				: metricLabel(dataType)
-			: metricLabel(metric.dataType)}
-	</h1>
+	<h1 class="text-4xl">{title}</h1>
 	{#if metric !== undefined}
 		<p class="mt-1.5 text-sm text-ink-3">{m.health_source()}: {metric.sourceLabel}</p>
 	{/if}
@@ -185,21 +177,9 @@
 		<Skeleton class="mt-16 h-[300px] w-full" />
 	</div>
 {:else if hasError}
-	<Empty.Root class="mt-10 border border-rule">
-		<Empty.Header>
-			<Empty.Media variant="icon"><DatabaseIcon /></Empty.Media>
-			<Empty.Title>{m.health_query_error_title()}</Empty.Title>
-			<Empty.Description>{m.health_query_error_description()}</Empty.Description>
-		</Empty.Header>
-	</Empty.Root>
+	<Notice title={m.health_query_error_title()} description={m.health_query_error_description()} />
 {:else if dataType === null || metric === undefined}
-	<Empty.Root class="mt-10 border border-rule">
-		<Empty.Header>
-			<Empty.Media variant="icon"><DatabaseIcon /></Empty.Media>
-			<Empty.Title>{m.health_not_found_title()}</Empty.Title>
-			<Empty.Description>{m.health_not_found_description()}</Empty.Description>
-		</Empty.Header>
-	</Empty.Root>
+	<Notice title={m.health_not_found_title()} description={m.health_not_found_description()} />
 {:else}
 	<!-- The lead: the latest value, large, then the figures of the day it was recorded, without
 	     boxes. -->

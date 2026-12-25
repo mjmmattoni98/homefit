@@ -9,21 +9,19 @@
 	} from '#lib/remote/health.remote.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
-	import * as Field from '#lib/components/ui/field/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
+	import ConfirmDeleteDialog from '#lib/components/ConfirmDeleteDialog.svelte';
 	import SyncDetails from './SyncDetails.svelte';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { formatDateLong } from '#lib/format.js';
+	import { DELETE_CONFIRMATION } from '#lib/google-health/confirmation.js';
+	import { STATUS_POLL_INTERVAL_MS, isWorking } from '#lib/google-health/view.js';
 	import { cn } from '#lib/utils.js';
 	import { toast } from 'svelte-sonner';
 
-	const DELETE_CONFIRMATION = 'DELETE GOOGLE DATA';
 	const SUPPORTED_METRIC_TYPES = 40;
 	const POLL_INTERVAL_MS = 5_000;
-	const STATUS_POLL_INTERVAL_MS = 30_000;
-	const ACTIVE_STATUSES = new Set<string>(['backfilling', 'delayed', 'deleting']);
 	type Props = { navigate?: (authorizationUrl: string) => void };
 
 	let { navigate = (authorizationUrl) => window.location.assign(authorizationUrl) }: Props =
@@ -34,7 +32,6 @@
 	let pending = $state<'connect' | 'sync' | 'disconnect' | 'delete' | null>(null);
 	let disconnectOpen = $state(false);
 	let deleteOpen = $state(false);
-	let deleteConfirmation = $state('');
 
 	const connection = $derived(connectionQuery.current);
 	const status = $derived(connection?.status);
@@ -48,10 +45,7 @@
 	// Progress is written by the background worker, and background syncs and other tabs change the
 	// connection too: poll often while the worker is in flight or retrying, slowly otherwise.
 	$effect(() => {
-		const interval =
-			status !== undefined && ACTIVE_STATUSES.has(status)
-				? POLL_INTERVAL_MS
-				: STATUS_POLL_INTERVAL_MS;
+		const interval = isWorking(status) ? POLL_INTERVAL_MS : STATUS_POLL_INTERVAL_MS;
 		const timer = setInterval(() => void connectionQuery.refresh(), interval);
 		return () => clearInterval(timer);
 	});
@@ -102,23 +96,17 @@
 	}
 
 	async function confirmDeletion(): Promise<void> {
-		if (isPending || deleteConfirmation !== DELETE_CONFIRMATION) return;
+		if (isPending) return;
 		pending = 'delete';
 		try {
 			await deleteImportedData({ confirmation: DELETE_CONFIRMATION });
 			deleteOpen = false;
-			deleteConfirmation = '';
 			toast.success(m.google_health_feedback_deleting());
 		} catch {
 			toast.error(m.google_health_action_error());
 		} finally {
 			pending = null;
 		}
-	}
-
-	function closeDeleteDialog(): void {
-		deleteOpen = false;
-		deleteConfirmation = '';
 	}
 </script>
 
@@ -251,13 +239,9 @@
 						variant="destructive"
 						class="sm:ml-auto"
 						disabled={isPending}
-						onclick={() => {
-							// Escape closes the dialog without clearing the phrase.
-							deleteConfirmation = '';
-							deleteOpen = true;
-						}}
+						onclick={() => (deleteOpen = true)}
 					>
-						{m.google_health_delete_data()}
+						{m.import_delete()}
 					</Button>
 				</div>
 			{/if}
@@ -274,7 +258,7 @@
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel disabled={isPending}>{m.google_health_cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Cancel disabled={isPending}>{m.cancel()}</AlertDialog.Cancel>
 			<AlertDialog.Action disabled={isPending} onclick={confirmDisconnect}>
 				{#if pending === 'disconnect'}<Spinner
 						data-icon="inline-start"
@@ -286,42 +270,12 @@
 	</AlertDialog.Content>
 </AlertDialog.Root>
 
-<AlertDialog.Root bind:open={deleteOpen}>
-	<AlertDialog.Content>
-		<AlertDialog.Header>
-			<AlertDialog.Title>{m.google_health_delete_dialog_title()}</AlertDialog.Title>
-			<AlertDialog.Description>
-				{m.google_health_delete_dialog_description()}
-			</AlertDialog.Description>
-		</AlertDialog.Header>
-		<Field.FieldGroup>
-			<Field.Field>
-				<Field.FieldLabel for="google-health-delete-confirmation">
-					{m.google_health_delete_confirmation_label()}
-				</Field.FieldLabel>
-				<Input
-					id="google-health-delete-confirmation"
-					bind:value={deleteConfirmation}
-					autocomplete="off"
-					aria-describedby="google-health-delete-confirmation-hint"
-				/>
-				<Field.FieldDescription id="google-health-delete-confirmation-hint">
-					{m.google_health_delete_confirmation_hint()}
-				</Field.FieldDescription>
-			</Field.Field>
-		</Field.FieldGroup>
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel disabled={isPending} onclick={closeDeleteDialog}>
-				{m.google_health_cancel()}
-			</AlertDialog.Cancel>
-			<AlertDialog.Action
-				variant="destructive"
-				disabled={isPending || deleteConfirmation !== DELETE_CONFIRMATION}
-				onclick={confirmDeletion}
-			>
-				{#if pending === 'delete'}<Spinner data-icon="inline-start" stroke="currentColor" />{/if}
-				{m.google_health_delete_dialog_confirm()}
-			</AlertDialog.Action>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>
+<ConfirmDeleteDialog
+	bind:open={deleteOpen}
+	title={m.google_health_delete_dialog_title()}
+	description={m.google_health_delete_dialog_description({ phrase: DELETE_CONFIRMATION })}
+	phrase={DELETE_CONFIRMATION}
+	hint={m.google_health_delete_confirmation_hint({ phrase: DELETE_CONFIRMATION })}
+	pending={isPending}
+	onconfirm={confirmDeletion}
+/>

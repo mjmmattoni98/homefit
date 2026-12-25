@@ -68,7 +68,7 @@
 		</label>
 		{#if dirty}
 			<Button type="submit" size="sm" class="h-9" disabled={pending || !valid}>
-				{m.goals_save()}
+				{m.save()}
 			</Button>
 		{/if}
 	</form>

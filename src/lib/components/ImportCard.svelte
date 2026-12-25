@@ -8,10 +8,8 @@
 		importWorkoutBatch
 	} from '#lib/remote/imports.remote.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import ConfirmDeleteDialog from '#lib/components/ConfirmDeleteDialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Field from '#lib/components/ui/field/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { CSV_DELETE_CONFIRMATION } from '#lib/csv/confirmation.js';
@@ -99,19 +97,13 @@
 
 	let deleteOpen = $state(false);
 	let deleting = $state(false);
-	let confirmation = $state('');
 	const deletePhrase = $derived(CSV_DELETE_CONFIRMATION[kind]);
-	function closeDeleteDialog() {
-		deleteOpen = false;
-		confirmation = '';
-	}
 	async function removeData() {
-		if (confirmation !== deletePhrase || deleting || importing) return;
+		if (deleting || importing) return;
 		deleting = true;
 		try {
-			await deleteCsvData({ source: kind, confirmation });
+			await deleteCsvData({ source: kind, confirmation: deletePhrase });
 			deleteOpen = false;
-			confirmation = '';
 			result = null;
 			await refreshAll();
 		} catch {
@@ -121,47 +113,42 @@
 		}
 	}
 
+	/** Sends `items` in batches, showing how far it is, and adds up what the server did. */
+	async function sendBatches<T>(
+		items: T[],
+		size: number,
+		send: (batch: T[]) => Promise<{ imported: number; updated: number; skipped: number }>
+	) {
+		const totals = { imported: 0, updated: 0, skipped: 0 };
+		for (let i = 0; i < items.length; i += size) {
+			const batch = await send(items.slice(i, i + size));
+			totals.imported += batch.imported;
+			totals.updated += batch.updated;
+			totals.skipped += batch.skipped;
+			sent = Math.min(i + size, items.length);
+		}
+		return totals;
+	}
+
+	function sendWorkouts(items: ParsedWorkout[], timeZone: string) {
+		const manifest = items.map(({ startTime, endTime, title }) => ({ startTime, endTime, title }));
+		return sendBatches(items, HEVY_BATCH, (workouts) =>
+			importWorkoutBatch({ timeZone, workouts, manifest })
+		);
+	}
+
 	async function doImport() {
-		const sleep = sleepRecords;
-		const workouts = hevyWorkouts;
 		const timeZone = parsedZone;
-		const manifest = workouts?.map(({ startTime, endTime, title }) => ({
-			startTime,
-			endTime,
-			title
-		}));
 		importing = true;
 		sent = 0;
 		result = null;
 		try {
-			let imported = 0;
-			let skipped = 0;
-			let updated = 0;
-			if (kind === 'sleep' && sleep) {
-				for (let i = 0; i < sleep.length; i += SLEEP_BATCH) {
-					const res = await importSleepBatch({
-						timeZone,
-						records: sleep.slice(i, i + SLEEP_BATCH)
-					});
-					imported += res.imported;
-					skipped += res.skipped;
-					updated += res.updated;
-					sent = Math.min(i + SLEEP_BATCH, sleep.length);
-				}
-			} else if (kind === 'hevy' && workouts) {
-				for (let i = 0; i < workouts.length; i += HEVY_BATCH) {
-					const res = await importWorkoutBatch({
-						timeZone,
-						workouts: workouts.slice(i, i + HEVY_BATCH),
-						manifest: manifest ?? []
-					});
-					imported += res.imported;
-					skipped += res.skipped;
-					updated += res.updated;
-					sent = Math.min(i + HEVY_BATCH, workouts.length);
-				}
-			}
-			result = m.import_result({ imported, updated, skipped });
+			const totals = sleepRecords
+				? await sendBatches(sleepRecords, SLEEP_BATCH, (records) =>
+						importSleepBatch({ timeZone, records })
+					)
+				: await sendWorkouts(hevyWorkouts ?? [], timeZone);
+			result = m.import_result(totals);
 			toast.success(m.import_success());
 		} catch (error) {
 			const message =
@@ -196,10 +183,7 @@
 					night ? 'text-moon-2 hover:text-moon' : 'text-ink-3 hover:text-ink'
 				)}
 				disabled={importing || parsing || deleting}
-				onclick={() => {
-					confirmation = '';
-					deleteOpen = true;
-				}}>{m.import_delete()}</Button
+				onclick={() => (deleteOpen = true)}>{m.import_delete()}</Button
 			>
 		</div>
 
@@ -309,40 +293,12 @@
 	</div>
 </div>
 
-<AlertDialog.Root bind:open={deleteOpen}>
-	<AlertDialog.Content>
-		<AlertDialog.Header>
-			<AlertDialog.Title>{m.import_delete_title({ source: title })}</AlertDialog.Title>
-			<AlertDialog.Description>{m.import_delete_description()}</AlertDialog.Description>
-		</AlertDialog.Header>
-		<Field.FieldGroup>
-			<Field.Field>
-				<Field.FieldLabel for="{kind}-delete-confirmation"
-					>{m.google_health_delete_confirmation_label()}</Field.FieldLabel
-				>
-				<Input
-					id="{kind}-delete-confirmation"
-					bind:value={confirmation}
-					autocomplete="off"
-					aria-describedby="{kind}-delete-confirmation-hint"
-				/>
-				<Field.FieldDescription id="{kind}-delete-confirmation-hint"
-					>{m.import_delete_confirmation({ phrase: deletePhrase })}</Field.FieldDescription
-				>
-			</Field.Field>
-		</Field.FieldGroup>
-		<AlertDialog.Footer>
-			<AlertDialog.Cancel disabled={deleting} onclick={closeDeleteDialog}
-				>{m.google_health_cancel()}</AlertDialog.Cancel
-			>
-			<AlertDialog.Action
-				variant="destructive"
-				disabled={deleting || confirmation !== deletePhrase}
-				onclick={removeData}
-			>
-				{#if deleting}<Spinner data-icon="inline-start" stroke="currentColor" />{/if}
-				{m.import_delete()}</AlertDialog.Action
-			>
-		</AlertDialog.Footer>
-	</AlertDialog.Content>
-</AlertDialog.Root>
+<ConfirmDeleteDialog
+	bind:open={deleteOpen}
+	title={m.import_delete_title({ source: title })}
+	description={m.import_delete_description()}
+	phrase={deletePhrase}
+	hint={m.import_delete_confirmation({ phrase: deletePhrase })}
+	pending={deleting}
+	onconfirm={removeData}
+/>

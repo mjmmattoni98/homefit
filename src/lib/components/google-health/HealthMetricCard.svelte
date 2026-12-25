@@ -1,13 +1,16 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import * as m from '#lib/paraglide/messages.js';
+	import { dayNumber } from '#lib/days.js';
 	import { splitUnit } from '#lib/format.js';
 	import { metricLabel } from '#lib/google-health/labels.js';
 	import {
+		drawsBars,
 		formatDuration,
 		formatMetricNumber,
 		formatRecordedDate,
 		formatSummaryValue,
+		metricColor,
 		summaryNumber,
 		trendDelta,
 		type HealthMetric,
@@ -24,8 +27,6 @@
 	};
 
 	let { metric, trend = [] }: Props = $props();
-
-	const DAY_MS = 24 * 60 * 60 * 1000;
 
 	const title = $derived(metricLabel(metric.dataType));
 	const value = $derived(formatSummaryValue(metric, metric.latestSummary, m.health_recorded()));
@@ -54,21 +55,15 @@
 	const sparkValues = $derived.by(() => {
 		const points = trend.flatMap((summary) => {
 			const number = summaryNumber(metric, summary);
-			const day = Date.parse(`${summary.localDate}T00:00:00.000Z`);
-			return number === null || Number.isNaN(day) ? [] : [{ day, number }];
+			return number === null ? [] : [{ day: dayNumber(summary.localDate), number }];
 		});
 		if (points.length < 2) return [];
-		const first = Math.min(...points.map((point) => point.day));
-		const last = Math.max(...points.map((point) => point.day));
-		const values = Array.from<number | null>({
-			length: Math.round((last - first) / DAY_MS) + 1
-		}).fill(null);
-		for (const point of points) values[Math.round((point.day - first) / DAY_MS)] = point.number;
+		const days = points.map((point) => point.day);
+		const first = Math.min(...days);
+		const values = Array.from<number | null>({ length: Math.max(...days) - first + 1 }).fill(null);
+		for (const { day, number } of points) values[day - first] = number;
 		return values;
 	});
-	const sparkKind = $derived(
-		metric.aggregation === 'sum' || metric.aggregation === 'duration' ? 'bars' : 'line'
-	);
 </script>
 
 <!-- One row of a ledger, and the whole row is the link. The page's grid sets the columns; the
@@ -97,12 +92,8 @@
 			{#if sparkValues.length > 0}
 				<Sparkline
 					values={sparkValues}
-					kind={sparkKind}
-					color={night
-						? 'var(--color-sleep)'
-						: metric.category === 'activity'
-							? 'var(--color-sun)'
-							: 'var(--color-ink-2)'}
+					kind={drawsBars(metric.aggregation) ? 'bars' : 'line'}
+					color={metricColor(metric.category)}
 				/>
 			{/if}
 		</span>

@@ -13,7 +13,7 @@
 	} from '#lib/progression.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import * as Command from '#lib/components/ui/command/index.js';
-	import * as Empty from '#lib/components/ui/empty/index.js';
+	import Notice from '#lib/components/Notice.svelte';
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
@@ -28,7 +28,6 @@
 	import { formatDuration } from '#lib/google-health/view.js';
 	import { cn } from '#lib/utils.js';
 	import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
 
 	const exercisesQuery = getExercises();
 	const scaleWeightsQuery = getScaleWeights();
@@ -202,24 +201,13 @@
 		</div>
 	</div>
 {:else if exercises.length === 0}
-	<Empty.Root class="mt-10 border border-rule">
-		{#if hasError}
-			<Empty.Header>
-				<Empty.Media variant="icon"><DatabaseIcon /></Empty.Media>
-				<Empty.Title>{m.data_error_title()}</Empty.Title>
-				<Empty.Description>{m.data_error_description()}</Empty.Description>
-			</Empty.Header>
-		{:else}
-			<Empty.Header>
-				<Empty.Media variant="icon"><DatabaseIcon /></Empty.Media>
-				<Empty.Title>{m.empty_title()}</Empty.Title>
-				<Empty.Description>{m.exercises_empty()}</Empty.Description>
-			</Empty.Header>
-			<Empty.Content>
-				<a href={resolve('/dashboard/import')} class={buttonVariants()}>{m.empty_cta()}</a>
-			</Empty.Content>
-		{/if}
-	</Empty.Root>
+	{#if hasError}
+		<Notice title={m.data_error_title()} description={m.data_error_description()} />
+	{:else}
+		<Notice title={m.empty_title()} description={m.exercises_empty()}>
+			<a href={resolve('/dashboard/import')} class={buttonVariants()}>{m.empty_cta()}</a>
+		</Notice>
+	{/if}
 {:else}
 	<!-- Master and detail: every exercise in a ledger on the left, the chosen one on the right. -->
 	<div class="mt-8 grid items-start gap-x-14 lg:grid-cols-[20rem_minmax(0,1fr)]">
@@ -274,13 +262,11 @@
 			</div>
 
 			{#if hasError}
-				<Empty.Root class="mt-6 border border-rule">
-					<Empty.Header>
-						<Empty.Media variant="icon"><DatabaseIcon /></Empty.Media>
-						<Empty.Title>{m.data_error_title()}</Empty.Title>
-						<Empty.Description>{m.data_error_description()}</Empty.Description>
-					</Empty.Header>
-				</Empty.Root>
+				<Notice
+					class="mt-6"
+					title={m.data_error_title()}
+					description={m.data_error_description()}
+				/>
 			{:else if sessionsLoading}
 				<div aria-busy="true">
 					{@render detailSkeleton()}

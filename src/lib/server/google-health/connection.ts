@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { DELETE_CONFIRMATION } from '#lib/google-health/confirmation.js';
 import type { Database, Executor } from '../db/types';
 import {
 	googleHealthConnection,
@@ -23,7 +24,7 @@ import { METRIC_DEFINITIONS } from './registry';
 import { SYNCABLE_STATUSES, type ConnectionStatus } from './types';
 
 export const IMPORT_RETURN_PATH = '/dashboard/import';
-export const DELETE_CONFIRMATION = 'DELETE GOOGLE DATA';
+export { DELETE_CONFIRMATION };
 const OAUTH_STATE_LIFETIME_MS = 10 * 60 * 1000;
 const STATE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const IMPORTABLE_SCOPES = new Set(METRIC_DEFINITIONS.map((definition) => definition.scope));

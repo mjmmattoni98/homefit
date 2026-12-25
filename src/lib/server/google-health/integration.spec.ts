@@ -16,7 +16,6 @@ import { signatureFixture } from '../testing/webhook-signing';
 import { loadGoogleHealthConfig } from './config';
 import {
 	DELETE_CONFIRMATION,
-	IMPORT_RETURN_PATH,
 	beginConnection,
 	beginDeletion,
 	completeConnection,
@@ -104,12 +103,7 @@ function heartRate(time: string, beatsPerMinute: number) {
 }
 
 async function connect(userId: string): Promise<string> {
-	const { authorizationUrl } = await beginConnection(
-		database.db,
-		config,
-		userId,
-		IMPORT_RETURN_PATH
-	);
+	const { authorizationUrl } = await beginConnection(database.db, config, userId);
 	const state = new URL(authorizationUrl).searchParams.get('state')!;
 	const { connectionId } = await completeConnection(database.db, config, {
 		code: 'authorization-code',
@@ -120,12 +114,7 @@ async function connect(userId: string): Promise<string> {
 }
 
 async function authorizationState(userId: string): Promise<string> {
-	const { authorizationUrl } = await beginConnection(
-		database.db,
-		config,
-		userId,
-		IMPORT_RETURN_PATH
-	);
+	const { authorizationUrl } = await beginConnection(database.db, config, userId);
 	return new URL(authorizationUrl).searchParams.get('state')!;
 }
 
@@ -177,12 +166,7 @@ async function weightRecords(userId: string) {
 describe('Google Health OAuth', () => {
 	it('builds a read-only authorization URL for the app callback', async () => {
 		const userId = await createUser(database.db);
-		const { authorizationUrl } = await beginConnection(
-			database.db,
-			config,
-			userId,
-			IMPORT_RETURN_PATH
-		);
+		const { authorizationUrl } = await beginConnection(database.db, config, userId);
 		const url = new URL(authorizationUrl);
 		expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
 		expect(url.searchParams.get('redirect_uri')).toBe(
@@ -195,18 +179,12 @@ describe('Google Health OAuth', () => {
 				?.split(' ')
 				.every((scope) => scope.endsWith('.readonly'))
 		).toBe(true);
-		await expect(beginConnection(database.db, config, userId, '/elsewhere')).rejects.toThrow();
 	});
 
 	it('binds the state to the signed-in user and consumes it once', async () => {
 		const userId = await createUser(database.db);
 		const other = await createUser(database.db);
-		const { authorizationUrl } = await beginConnection(
-			database.db,
-			config,
-			userId,
-			IMPORT_RETURN_PATH
-		);
+		const { authorizationUrl } = await beginConnection(database.db, config, userId);
 		const state = new URL(authorizationUrl).searchParams.get('state')!;
 
 		await expect(
@@ -221,8 +199,8 @@ describe('Google Health OAuth', () => {
 
 	it('rejects a callback whose connection changed meanwhile and revokes its new token', async () => {
 		const userId = await createUser(database.db);
-		const first = await beginConnection(database.db, config, userId, IMPORT_RETURN_PATH);
-		const second = await beginConnection(database.db, config, userId, IMPORT_RETURN_PATH);
+		const first = await beginConnection(database.db, config, userId);
+		const second = await beginConnection(database.db, config, userId);
 		const state = (value: { authorizationUrl: string }) =>
 			new URL(value.authorizationUrl).searchParams.get('state')!;
 
@@ -1093,9 +1071,7 @@ describe('Google Health lifecycle', () => {
 		await expect(beginDeletion(database.db, config, userId, 'delete')).rejects.toThrow();
 		const deletion = await beginDeletion(database.db, config, userId, DELETE_CONFIRMATION);
 		expect(await getConnectionStatus(database.db, userId)).toMatchObject({ status: 'deleting' });
-		await expect(
-			beginConnection(database.db, config, userId, IMPORT_RETURN_PATH)
-		).rejects.toThrow();
+		await expect(beginConnection(database.db, config, userId)).rejects.toThrow();
 
 		let result: string;
 		do {
@@ -1125,7 +1101,6 @@ describe('Google Health lifecycle', () => {
 		await database.db.insert(googleHealthOAuthState).values({
 			userId,
 			stateDigest: `expired-${connectionId}`,
-			returnPath: IMPORT_RETURN_PATH,
 			expiresAt: new Date(Date.now() - 60_000)
 		});
 		await database.db.insert(googleHealthSyncRun).values({

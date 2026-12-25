@@ -19,7 +19,6 @@
 	import { cn } from '#lib/utils.js';
 	import { toast } from 'svelte-sonner';
 
-	const IMPORT_RETURN_PATH = '/dashboard/import';
 	const DELETE_CONFIRMATION = 'DELETE GOOGLE DATA';
 	const SUPPORTED_METRIC_TYPES = 40;
 	const POLL_INTERVAL_MS = 5_000;
@@ -67,7 +66,7 @@
 		if (isPending) return;
 		pending = 'connect';
 		try {
-			const { authorizationUrl } = await beginConnection({ returnPath: IMPORT_RETURN_PATH });
+			const { authorizationUrl } = await beginConnection();
 			navigate(authorizationUrl);
 		} catch {
 			toast.error(m.google_health_action_error());

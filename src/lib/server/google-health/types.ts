@@ -33,7 +33,6 @@ export const SYNCABLE_STATUSES: ReadonlySet<ConnectionStatus> = new Set([
 
 /** A Google data point after validation and normalization, ready to be stored. */
 export interface NormalizedHealthPoint {
-	provider: 'google_health';
 	recordKey: string;
 	googleDataPointName?: string;
 	dataType: string;

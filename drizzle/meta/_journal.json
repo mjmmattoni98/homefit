@@ -50,6 +50,13 @@
       "when": 1797882926251,
       "tag": "0006_bitter_midnight",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798192287247,
+      "tag": "0007_drop_unused_columns",
+      "breakpoints": true
     }
   ]
 }

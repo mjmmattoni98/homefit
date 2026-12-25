@@ -41,14 +41,13 @@ function chunks<T>(items: readonly T[]): T[][] {
 	return result;
 }
 
-function toRow(owner: PointOwner, point: NormalizedHealthPoint, syncId: string, seenEpoch: number) {
+function toRow(owner: PointOwner, point: NormalizedHealthPoint, seenEpoch: number) {
 	const date = (value: number | undefined) => (value === undefined ? null : new Date(value));
 	const payload = JSON.parse(point.payloadJson) as unknown;
 	const sleep = point.dataType === 'sleep' ? googleSleepDurations(payload) : null;
 	return {
 		connectionId: owner.connectionId,
 		userId: owner.userId,
-		provider: point.provider,
 		recordKey: point.recordKey,
 		googleDataPointName: point.googleDataPointName ?? null,
 		dataType: point.dataType,
@@ -76,8 +75,7 @@ function toRow(owner: PointOwner, point: NormalizedHealthPoint, syncId: string, 
 		sleepLightSeconds: sleep?.lightSeconds ?? null,
 		sleepRemSeconds: sleep?.remSeconds ?? null,
 		sleepDurationsParsed: point.dataType === 'sleep',
-		seenEpoch,
-		lastSeenSyncId: syncId
+		seenEpoch
 	};
 }
 
@@ -91,7 +89,7 @@ export async function applyPoints(
 	owner: PointOwner,
 	dataType: string,
 	points: readonly NormalizedHealthPoint[],
-	options: { syncId: string; seenEpoch: number }
+	seenEpoch: number
 ): Promise<ApplyPointsResult> {
 	const result: ApplyPointsResult = {
 		inserted: 0,
@@ -128,7 +126,7 @@ export async function applyPoints(
 		const blocked = new Set<string>();
 		const expired: string[] = [];
 		for (const tombstone of tombstones) {
-			if (options.seenEpoch <= tombstone.blockedThroughEpoch) blocked.add(tombstone.recordKey);
+			if (seenEpoch <= tombstone.blockedThroughEpoch) blocked.add(tombstone.recordKey);
 			else expired.push(tombstone.recordKey);
 		}
 		if (expired.length > 0) {
@@ -168,7 +166,7 @@ export async function applyPoints(
 			}
 			const current = existing.get(point.recordKey);
 			if (current === undefined) {
-				writes.push(toRow(owner, point, options.syncId, options.seenEpoch));
+				writes.push(toRow(owner, point, seenEpoch));
 				result.inserted += 1;
 				result.affectedDates.add(point.localDate);
 				continue;
@@ -176,7 +174,7 @@ export async function applyPoints(
 			if (current.connectionId !== owner.connectionId || current.dataType !== dataType) {
 				throw new Error('Google Health record key ownership conflict');
 			}
-			if (current.seenEpoch > options.seenEpoch) {
+			if (current.seenEpoch > seenEpoch) {
 				result.skipped += 1;
 				continue;
 			}
@@ -185,7 +183,7 @@ export async function applyPoints(
 				result.skipped += 1;
 				continue;
 			}
-			writes.push(toRow(owner, point, options.syncId, options.seenEpoch));
+			writes.push(toRow(owner, point, seenEpoch));
 			result.updated += 1;
 			result.affectedDates.add(current.localDate);
 			result.affectedDates.add(point.localDate);
@@ -194,7 +192,7 @@ export async function applyPoints(
 		if (touched.length > 0) {
 			await tx
 				.update(healthDataPoint)
-				.set({ seenEpoch: options.seenEpoch, lastSeenSyncId: options.syncId })
+				.set({ seenEpoch })
 				.where(inArray(healthDataPoint.id, touched));
 		}
 		if (writes.length > 0) {

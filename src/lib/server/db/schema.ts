@@ -263,7 +263,6 @@ export const aiInsight = pgTable(
 	},
 	(table) => [
 		uniqueIndex('ai_insight_user_kind_subject_idx').on(table.userId, table.kind, table.subject),
-		index('ai_insight_user_kind_created_idx').on(table.userId, table.kind, table.createdAt.desc()),
 		check('ai_insight_kind_check', sql`${table.kind} in ('weekly', 'sleep', 'exercise', 'goals')`),
 		check('ai_insight_locale_check', sql`${table.locale} in ('en', 'es')`)
 	]
@@ -313,7 +312,6 @@ export const googleHealthOAuthState = pgTable(
 		id: uuid('id').primaryKey().defaultRandom(),
 		userId: ownerId(),
 		stateDigest: text('state_digest').notNull().unique(),
-		returnPath: text('return_path').notNull(),
 		// The user's connection and its generation when authorization began, or null when none
 		// existed. The callback is rejected if the connection lifecycle changed in the meantime; the
 		// id matters because generations restart when a deleted connection is replaced.
@@ -488,7 +486,6 @@ export const healthDataPoint = pgTable(
 		id: uuid('id').primaryKey().defaultRandom(),
 		connectionId: connectionId(),
 		userId: ownerId(),
-		provider: text('provider').$type<'google_health'>().notNull(),
 		// Deterministic idempotency key derived from the Google record identity.
 		recordKey: text('record_key').notNull(),
 		googleDataPointName: text('google_data_point_name'),
@@ -521,8 +518,7 @@ export const healthDataPoint = pgTable(
 		sleepRemSeconds: doublePrecision('sleep_rem_seconds'),
 		// False until the columns above have been filled for a sleep row (including "nothing to copy").
 		sleepDurationsParsed: boolean('sleep_durations_parsed').notNull().default(false),
-		seenEpoch: integer('seen_epoch').notNull().default(0),
-		lastSeenSyncId: text('last_seen_sync_id').notNull()
+		seenEpoch: integer('seen_epoch').notNull().default(0)
 	},
 	(table) => [
 		uniqueIndex('health_data_point_user_record_key_idx').on(table.userId, table.recordKey),

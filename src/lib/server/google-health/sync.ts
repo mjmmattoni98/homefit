@@ -208,6 +208,14 @@ function completionFor(
 	return { finish: true };
 }
 
+/**
+ * Records store civil times without trailing zeros ("12:30:00"), while windows carry nine
+ * fraction digits. They are compared as text, so a bound has to be written the same way.
+ */
+function storedCivilTime(bound: string): string {
+	return bound.includes('.') ? bound.replace(/\.?0+$/, '') : bound;
+}
+
 /** The window a completed read fully covers, used to remove records Google no longer returns. */
 function coveredRangeFor(
 	cursor: CursorRow,
@@ -227,7 +235,11 @@ function coveredRangeFor(
 		return undefined;
 	}
 	if (filter.axis === 'civil') {
-		return { kind: 'civil', startDate: filter.start, endDateExclusive: filter.end };
+		return {
+			kind: 'civil',
+			startDate: storedCivilTime(filter.start),
+			endDateExclusive: storedCivilTime(filter.end)
+		};
 	}
 	const startKey = canonicalPhysicalCoverageKey(filter.start);
 	const endKeyExclusive = canonicalPhysicalCoverageKey(filter.end);

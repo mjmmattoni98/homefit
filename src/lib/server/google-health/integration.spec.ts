@@ -853,6 +853,80 @@ describe('Google Health webhooks', () => {
 		expect(await weightRecords(userId)).toEqual([[unnamed, 71]]);
 	});
 
+	it.each([
+		['whole seconds', 0, ''],
+		['fractions of a second', 250_000_000, '.25']
+	])('removes only the records inside a civil window bounded by %s', async (_, nanos, fraction) => {
+		const signing = await signatureFixture();
+		google.keyset = signing.keyset;
+		google.grantedScopes = ['https://www.googleapis.com/auth/googlehealth.nutrition.readonly'];
+		// Older than the daily reconciliation, which would otherwise bring a lost record back.
+		const day = daysAgo(10).slice(0, 10);
+		const [year, month, date] = day.split('-').map(Number);
+		const civil = (hours: number, minutes: number) => ({
+			date: { year, month, day: date },
+			time: { hours, minutes, nanos }
+		});
+		const meal = (name: string, start: [number, number], end: [number, number]) => ({
+			nutritionLog: {
+				interval: {
+					startTime: new Date(
+						Date.UTC(year, month - 1, date, ...start, 0, nanos / 1e6)
+					).toISOString(),
+					endTime: new Date(Date.UTC(year, month - 1, date, ...end, 0, nanos / 1e6)).toISOString(),
+					civilStartTime: civil(...start),
+					civilEndTime: civil(...end)
+				},
+				foodDisplayName: name,
+				mealType: 'LUNCH',
+				energy: { kcal: 400 }
+			}
+		});
+		const first = meal('Soup', [12, 0], [12, 30]);
+		const next = meal('Salad', [12, 30], [13, 0]);
+		google.setPages('nutrition-log', [[first, next]]);
+		const userId = await createUser(database.db);
+		const connectionId = await connect(userId);
+		await sync(connectionId);
+		const startTimes = async () => {
+			const rows = await database.db
+				.select({ time: healthDataPoint.civilCoverageTime })
+				.from(healthDataPoint)
+				.where(
+					and(eq(healthDataPoint.userId, userId), eq(healthDataPoint.dataType, 'nutrition-log'))
+				);
+			return rows.map((row) => row.time).sort();
+		};
+		expect(await startTimes()).toEqual([
+			`${day}T12:00:00${fraction}`,
+			`${day}T12:30:00${fraction}`
+		]);
+
+		const notifyFirstMeal = async (padding: '' | ' ') => {
+			const { data } = notification('UPSERT', daysAgo(10));
+			const intervals = [
+				{ civilDateTimeInterval: { startDateTime: civil(12, 0), endDateTime: civil(12, 30) } }
+			];
+			const rawBody = JSON.stringify([{ data: { ...data, dataType: 'nutrition-log', intervals } }]);
+			// Whitespace makes each delivery distinct without changing its meaning.
+			const body = `${rawBody}${padding}`;
+			const { deliveryId } = await acceptDelivery(database.db, body, await signing.sign(body));
+			expect(await processDelivery(database.db, deliveryId)).toEqual([connectionId]);
+			await sync(connectionId);
+		};
+
+		google.setPages('nutrition-log', [[first]]);
+		await notifyFirstMeal('');
+		expect(await startTimes()).toEqual([
+			`${day}T12:00:00${fraction}`,
+			`${day}T12:30:00${fraction}`
+		]);
+
+		google.setPages('nutrition-log', [[]]);
+		await notifyFirstMeal(' ');
+		expect(await startTimes()).toEqual([`${day}T12:30:00${fraction}`]);
+	});
+
 	it('records a delete-only delivery as a sync so open views refresh', async () => {
 		const signing = await signatureFixture();
 		google.keyset = signing.keyset;

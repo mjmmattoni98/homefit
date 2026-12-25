@@ -17,7 +17,7 @@ import {
 	listMetricRecords as metricRecords,
 	listMetrics
 } from '#lib/server/google-health/records.js';
-import { HEALTH_CATEGORIES } from '#lib/server/google-health/types.js';
+import { HEALTH_CATEGORIES } from '#lib/google-health/types.js';
 import { requestDeletion, requestSync } from '#lib/server/jobs.js';
 import { requireUserId } from '#lib/server/session.js';
 

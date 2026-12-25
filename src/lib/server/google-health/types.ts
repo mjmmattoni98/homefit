@@ -1,3 +1,5 @@
+import type { HealthCategory } from '../../google-health/types';
+
 export const CONNECTION_STATUSES = [
 	'backfilling',
 	'active',
@@ -7,17 +9,7 @@ export const CONNECTION_STATUSES = [
 	'deleting'
 ] as const;
 
-export const HEALTH_CATEGORIES = [
-	'activity',
-	'vitals',
-	'sleep',
-	'body',
-	'nutrition',
-	'other'
-] as const;
-
 export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
-export type HealthCategory = (typeof HEALTH_CATEGORIES)[number];
 export type SyncMode = 'backfill' | 'incremental';
 export type SyncTrigger = 'oauth' | 'webhook' | 'manual' | 'reconciliation';
 export type CursorStatus = 'queued' | 'running' | 'retry' | 'complete' | 'failed';
@@ -30,6 +22,12 @@ export const SYNCABLE_STATUSES: ReadonlySet<ConnectionStatus> = new Set([
 	'active',
 	'delayed'
 ]);
+
+export type PlainObject = Record<string, unknown>;
+
+export function isPlainObject(value: unknown): value is PlainObject {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
 
 /** A Google data point after validation and normalization, ready to be stored. */
 export interface NormalizedHealthPoint {

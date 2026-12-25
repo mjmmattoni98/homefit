@@ -19,11 +19,11 @@ import type {
 	ConnectionStatus,
 	CursorStatus,
 	DeliveryStatus,
-	HealthCategory,
 	SyncMode,
 	SyncRunStatus,
 	SyncTrigger
 } from '../google-health/types';
+import type { HealthCategory } from '../../google-health/types';
 import type { GoalUnit } from '../../daily-goals';
 import { user } from './auth.schema';
 

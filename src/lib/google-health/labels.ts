@@ -56,11 +56,11 @@ const categoryLabels = {
 export function metricLabel(dataType: string): string {
 	const localized = metricLabels[dataType];
 	if (localized !== undefined) return localized();
-	const words = dataType
+	return dataType
 		.split('-')
 		.filter(Boolean)
-		.map((word) => `${word.slice(0, 1).toLocaleUpperCase()}${word.slice(1)}`);
-	return words.length > 0 ? words.join(' ') : m.google_health_unknown_metric();
+		.map((word) => `${word.slice(0, 1).toLocaleUpperCase()}${word.slice(1)}`)
+		.join(' ');
 }
 
 export function categoryLabel(category: HealthCategory): string {

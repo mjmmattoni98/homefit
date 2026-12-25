@@ -1,10 +1,11 @@
 import { and, eq, getTableColumns, gte, inArray, lt, sql } from 'drizzle-orm';
+import type { HealthCategory } from '../../google-health/types';
 import type { Executor } from '../db/types';
 import { googleHealthRecordTombstone, healthDailySummary, healthDataPoint } from '../db/schema';
 import { canonicalJson, sha256Base64Url } from './normalize';
 import { getMetricDefinition } from './registry';
 import { googleSleepDurations } from './sleep-durations';
-import type { HealthCategory, NormalizedHealthPoint } from './types';
+import type { NormalizedHealthPoint } from './types';
 
 // node-postgres allows 65 535 bind parameters per statement; a point uses 32 of them.
 const WRITE_CHUNK_SIZE = 500;

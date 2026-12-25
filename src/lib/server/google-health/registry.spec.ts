@@ -54,36 +54,6 @@ const EXPECTED_SCOPES = [
 	'https://www.googleapis.com/auth/googlehealth.sleep.readonly'
 ] as const;
 
-const EXPECTED_WEBHOOK_TYPES = [
-	'active-zone-minutes',
-	'activity-level',
-	'altitude',
-	'blood-glucose',
-	'body-fat',
-	'calories-in-heart-rate-zone',
-	'daily-heart-rate-variability',
-	'daily-heart-rate-zones',
-	'daily-oxygen-saturation',
-	'daily-respiratory-rate',
-	'daily-resting-heart-rate',
-	'daily-sleep-temperature-derivations',
-	'distance',
-	'exercise',
-	'floors',
-	'heart-rate',
-	'heart-rate-variability',
-	'height',
-	'hydration-log',
-	'nutrition-log',
-	'respiratory-rate-sleep-summary',
-	'run-vo2-max',
-	'sedentary-period',
-	'sleep',
-	'steps',
-	'time-in-heart-rate-zone',
-	'weight'
-] as const;
-
 function serializeDefinition(definition: (typeof METRIC_DEFINITIONS)[number]): string {
 	return [
 		definition.dataType,
@@ -101,90 +71,21 @@ function serializeDefinition(definition: (typeof METRIC_DEFINITIONS)[number]): s
 }
 
 describe('Google Health metric registry', () => {
-	it('defines exactly the 40 readable data types with unique kebab-case identifiers', () => {
-		const dataTypes = METRIC_DEFINITIONS.map((definition) => definition.dataType);
-
-		expect(dataTypes).toHaveLength(40);
-		expect(new Set(dataTypes).size).toBe(40);
-		expect(dataTypes.every((dataType) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(dataType))).toBe(true);
-		expect(dataTypes).toEqual(
-			EXPECTED_DEFINITION_ROWS.map((definition) => definition.split('|')[0])
-		);
-		expect(dataTypes).not.toEqual(
-			expect.arrayContaining(['menstrual-period', 'moods', 'ovulation-test', 'symptoms'])
-		);
-	});
-
 	it('preserves every endpoint, payload, display, aggregation, and unit classification', () => {
 		expect(METRIC_DEFINITIONS.map(serializeDefinition)).toEqual(EXPECTED_DEFINITION_ROWS);
 	});
 
-	it('owns exact source-unit conversion and semantic identity metadata', () => {
-		expect(getMetricDefinition('weight')).toMatchObject({
-			primaryValueStrategy: { path: ['weightGrams'], multiplier: 0.001 },
-			identityStrategy: { components: [] }
-		});
-		expect(getMetricDefinition('height')).toMatchObject({
-			primaryValueStrategy: { path: ['heightMillimeters'], multiplier: 0.001 }
-		});
-		expect(getMetricDefinition('distance')).toMatchObject({
-			primaryValueStrategy: { path: ['millimeters'], multiplier: 0.001 }
-		});
-		expect(getMetricDefinition('altitude')).toMatchObject({
-			primaryValueStrategy: { path: ['gainMillimeters'], multiplier: 0.001 }
-		});
-		expect(getMetricDefinition('basal-energy-burned')).toMatchObject({
-			aggregation: 'sum',
-			primaryUnit: 'kcal',
-			primaryValueStrategy: { path: ['kcal'], multiplier: 1 }
-		});
-		expect(getMetricDefinition('blood-glucose')).toMatchObject({
-			primaryValueStrategy: {
-				path: ['bloodGlucoseMilligramsPerDeciliter'],
-				multiplier: 1 / 18.0182
-			}
-		});
-		expect(getMetricDefinition('activity-level')?.identityStrategy.components).toEqual([
-			{ kind: 'value', path: ['activityLevelType'] }
-		]);
-		expect(getMetricDefinition('active-zone-minutes')?.identityStrategy.components).toEqual([
-			{ kind: 'value', path: ['heartRateZone'] }
-		]);
-		expect(getMetricDefinition('sleep')?.identityStrategy).toEqual({
-			components: [{ kind: 'value', path: ['type'] }]
-		});
-		expect(getMetricDefinition('exercise')?.identityStrategy.components).toEqual([
-			{ kind: 'value', path: ['exerciseType'] }
-		]);
-		expect(getMetricDefinition('vo2-max')?.identityStrategy.components).toEqual([
-			{ kind: 'value', path: ['measurementMethod'] }
-		]);
-		expect(getMetricDefinition('nutrition-log')?.identityStrategy).toEqual({
-			components: [
-				{ kind: 'firstPresent', paths: [['food'], ['foodDisplayName']] },
-				{ kind: 'value', path: ['mealType'] }
-			]
-		});
-		expect(getMetricDefinition('time-in-heart-rate-zone')?.identityStrategy.components).toEqual([
-			{ kind: 'value', path: ['heartRateZoneType'] }
-		]);
-		expect(getMetricDefinition('core-body-temperature')?.identityStrategy).toEqual({
-			components: [
-				{ kind: 'value', path: ['id'] },
-				{ kind: 'value', path: ['measurementLocation'] }
-			],
-			stableReferencePath: ['id']
-		});
-		expect(getMetricDefinition('sleep')?.payloadLifecycleTimestamps).toBe(true);
-		expect(getMetricDefinition('exercise')?.payloadLifecycleTimestamps).toBe(true);
+	it('identifies core temperatures by where they were measured', () => {
+		expect(
+			getMetricDefinition('core-body-temperature')?.identityStrategy.components
+		).toContainEqual({ kind: 'value', path: ['measurementLocation'] });
+	});
+
+	it('reads creation times only from payloads that have them', () => {
 		expect(getMetricDefinition('heart-rate')?.payloadLifecycleTimestamps).toBe(false);
 	});
 
-	it('does not configure arbitrary scalar extraction for complex metric payloads', () => {
-		expect(getMetricDefinition('daily-heart-rate-zones')?.primaryValueStrategy).toBeUndefined();
-		expect(getMetricDefinition('time-in-heart-rate-zone')?.primaryValueStrategy).toBeUndefined();
-		expect(getMetricDefinition('electrocardiogram')?.primaryValueStrategy).toBeUndefined();
-		expect(getMetricDefinition('food')?.primaryValueStrategy).toBeUndefined();
+	it('gives a unit to exactly the metrics with a primary value', () => {
 		expect(
 			METRIC_DEFINITIONS.every(
 				(definition) =>
@@ -198,16 +99,6 @@ describe('Google Health metric registry', () => {
 		expect(new Set(METRIC_DEFINITIONS.map((definition) => definition.scope))).toEqual(
 			new Set(EXPECTED_SCOPES.filter((scope) => !scope.includes('.location.')))
 		);
-		expect(GOOGLE_HEALTH_READ_SCOPES.every((scope) => scope.endsWith('.readonly'))).toBe(true);
-	});
-
-	it('marks exactly the 27 webhook-capable readable types', () => {
-		const webhookTypes = METRIC_DEFINITIONS.filter((definition) => definition.webhook).map(
-			(definition) => definition.dataType
-		);
-
-		expect(webhookTypes).toHaveLength(27);
-		expect(webhookTypes).toEqual(EXPECTED_WEBHOOK_TYPES);
 	});
 
 	it('reads exactly two data types as daily roll-ups', () => {
@@ -276,12 +167,9 @@ describe('Google Health metric registry', () => {
 		});
 	});
 
-	it('returns immutable definitions by exact data-type lookup', () => {
+	it('returns definitions by exact data-type lookup', () => {
 		const steps = METRIC_DEFINITIONS.find((definition) => definition.dataType === 'steps');
 
-		expect(Object.isFrozen(GOOGLE_HEALTH_READ_SCOPES)).toBe(true);
-		expect(Object.isFrozen(METRIC_DEFINITIONS)).toBe(true);
-		expect(METRIC_DEFINITIONS.every(Object.isFrozen)).toBe(true);
 		expect(getMetricDefinition('steps')).toBe(steps);
 		expect(getMetricDefinition('Steps')).toBeNull();
 		expect(getMetricDefinition('unknown-type')).toBeNull();

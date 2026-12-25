@@ -1,4 +1,8 @@
-import type { HealthCategory } from './types';
+import type {
+	HealthCategory,
+	MetricAggregation,
+	MetricRecordKind
+} from '../../google-health/types';
 
 const GOOGLE_HEALTH_SCOPE_BASE = 'https://www.googleapis.com/auth/googlehealth.';
 
@@ -12,13 +16,11 @@ const READ_SCOPE_SUFFIXES = [
 	'sleep'
 ] as const;
 
-export const GOOGLE_HEALTH_READ_SCOPES: readonly string[] = Object.freeze(
-	READ_SCOPE_SUFFIXES.map((scopeSuffix) => `${GOOGLE_HEALTH_SCOPE_BASE}${scopeSuffix}.readonly`)
+export const GOOGLE_HEALTH_READ_SCOPES: readonly string[] = READ_SCOPE_SUFFIXES.map(
+	(scopeSuffix) => `${GOOGLE_HEALTH_SCOPE_BASE}${scopeSuffix}.readonly`
 );
 
-export type MetricRecordKind = 'sample' | 'interval' | 'daily' | 'session' | 'reference';
 export type MetricReadMode = 'list' | 'reconcile' | 'dailyRollUp';
-export type MetricAggregation = 'sum' | 'average' | 'latest' | 'duration';
 
 export interface MetricFilterStrategy {
 	readonly field: string;
@@ -138,20 +140,7 @@ const definitions = [
 	['weight', 'weight', 'sample', 'body', 'health_metrics_and_measurements', 'reconcile', true, 'latest', 'kg'],
 ] as const satisfies readonly RawMetricDefinition[];
 
-type RawMetricIdentityStrategy = {
-	readonly components: readonly (
-		| { readonly kind: 'value'; readonly path: readonly string[] }
-		| {
-				readonly kind: 'firstPresent';
-				readonly paths: readonly (readonly string[])[];
-		  }
-	)[];
-	readonly stableReferencePath?: readonly string[];
-};
-
-const IDENTITY_STRATEGIES_BY_DATA_TYPE: Readonly<
-	Partial<Record<string, RawMetricIdentityStrategy>>
-> = {
+const IDENTITY_STRATEGIES: Readonly<Partial<Record<string, MetricIdentityStrategy>>> = {
 	'active-zone-minutes': {
 		components: [{ kind: 'value', path: ['heartRateZone'] }]
 	},
@@ -196,123 +185,59 @@ const IDENTITY_STRATEGIES_BY_DATA_TYPE: Readonly<
 	}
 };
 
-const PRIMARY_VALUE_STRATEGIES: Readonly<
-	Partial<
-		Record<
-			string,
-			| { readonly kind?: 'direct'; readonly path: readonly string[]; readonly multiplier?: number }
-			| {
-					readonly kind: 'sum';
-					readonly arrayPath: readonly string[];
-					readonly valuePath: readonly string[];
-					readonly multiplier?: number;
-			  }
-			| {
-					readonly kind: 'duration';
-					readonly path: readonly string[];
-					readonly secondsMultiplier: number;
-					readonly intervalFallback: boolean;
-			  }
-		>
-	>
-> = {
-	'active-energy-burned': { path: ['kcal'] },
+function direct(path: readonly string[], multiplier = 1): MetricPrimaryValueStrategy {
+	return { kind: 'direct', path, multiplier };
+}
+
+const PRIMARY_VALUE_STRATEGIES: Readonly<Partial<Record<string, MetricPrimaryValueStrategy>>> = {
+	'active-energy-burned': direct(['kcal']),
 	'active-minutes': {
 		kind: 'sum',
 		arrayPath: ['activeMinutesByActivityLevel'],
-		valuePath: ['activeMinutes']
+		valuePath: ['activeMinutes'],
+		multiplier: 1
 	},
-	'active-zone-minutes': { path: ['activeZoneMinutes'] },
-	altitude: { path: ['gainMillimeters'], multiplier: 0.001 },
-	'basal-energy-burned': { path: ['kcal'] },
-	'blood-glucose': {
-		path: ['bloodGlucoseMilligramsPerDeciliter'],
-		multiplier: 1 / 18.0182
-	},
-	'body-fat': { path: ['percentage'] },
-	'core-body-temperature': { path: ['temperatureCelsius'] },
-	'daily-heart-rate-variability': { path: ['averageHeartRateVariabilityMilliseconds'] },
-	'daily-oxygen-saturation': { path: ['averagePercentage'] },
-	'daily-respiratory-rate': { path: ['breathsPerMinute'] },
-	'daily-resting-heart-rate': { path: ['beatsPerMinute'] },
-	'daily-sleep-temperature-derivations': { path: ['nightlyTemperatureCelsius'] },
-	'daily-vo2-max': { path: ['vo2Max'] },
-	distance: { path: ['millimeters'], multiplier: 0.001 },
+	'active-zone-minutes': direct(['activeZoneMinutes']),
+	altitude: direct(['gainMillimeters'], 0.001),
+	'basal-energy-burned': direct(['kcal']),
+	'blood-glucose': direct(['bloodGlucoseMilligramsPerDeciliter'], 1 / 18.0182),
+	'body-fat': direct(['percentage']),
+	'core-body-temperature': direct(['temperatureCelsius']),
+	'daily-heart-rate-variability': direct(['averageHeartRateVariabilityMilliseconds']),
+	'daily-oxygen-saturation': direct(['averagePercentage']),
+	'daily-respiratory-rate': direct(['breathsPerMinute']),
+	'daily-resting-heart-rate': direct(['beatsPerMinute']),
+	'daily-sleep-temperature-derivations': direct(['nightlyTemperatureCelsius']),
+	'daily-vo2-max': direct(['vo2Max']),
+	distance: direct(['millimeters'], 0.001),
 	exercise: {
 		kind: 'duration',
 		path: ['activeDuration'],
 		secondsMultiplier: 1 / 60,
 		intervalFallback: true
 	},
-	floors: { path: ['count'] },
-	'heart-rate': { path: ['beatsPerMinute'] },
-	'heart-rate-variability': {
-		path: ['rootMeanSquareOfSuccessiveDifferencesMilliseconds']
-	},
-	height: { path: ['heightMillimeters'], multiplier: 0.001 },
-	'hydration-log': { path: ['amountConsumed', 'milliliters'] },
-	'nutrition-log': { path: ['energy', 'kcal'] },
-	'oxygen-saturation': { path: ['percentage'] },
-	'respiratory-rate-sleep-summary': { path: ['fullSleepStats', 'breathsPerMinute'] },
-	'run-vo2-max': { path: ['runVo2Max'] },
-	sleep: { path: ['summary', 'minutesAsleep'] },
-	steps: { path: ['count'] },
-	'swim-lengths-data': { path: ['strokeCount'] },
-	'total-calories': { path: ['kcalSum'] },
-	'vo2-max': { path: ['vo2Max'] },
-	weight: { path: ['weightGrams'], multiplier: 0.001 },
+	floors: direct(['count']),
+	'heart-rate': direct(['beatsPerMinute']),
+	'heart-rate-variability': direct(['rootMeanSquareOfSuccessiveDifferencesMilliseconds']),
+	height: direct(['heightMillimeters'], 0.001),
+	'hydration-log': direct(['amountConsumed', 'milliliters']),
+	'nutrition-log': direct(['energy', 'kcal']),
+	'oxygen-saturation': direct(['percentage']),
+	'respiratory-rate-sleep-summary': direct(['fullSleepStats', 'breathsPerMinute']),
+	'run-vo2-max': direct(['runVo2Max']),
+	sleep: direct(['summary', 'minutesAsleep']),
+	steps: direct(['count']),
+	'swim-lengths-data': direct(['strokeCount']),
+	'total-calories': direct(['kcalSum']),
+	'vo2-max': direct(['vo2Max']),
+	weight: direct(['weightGrams'], 0.001),
 	'calories-in-heart-rate-zone': {
 		kind: 'sum',
 		arrayPath: ['caloriesInHeartRateZones'],
-		valuePath: ['kcal']
+		valuePath: ['kcal'],
+		multiplier: 1
 	}
 };
-
-function getIdentityStrategy(dataType: string): MetricIdentityStrategy {
-	const strategy = IDENTITY_STRATEGIES_BY_DATA_TYPE[dataType];
-	const components = (strategy?.components ?? []).map((component): MetricIdentityComponent => {
-		if (component.kind === 'firstPresent') {
-			return Object.freeze({
-				kind: 'firstPresent',
-				paths: Object.freeze(component.paths.map((path) => Object.freeze([...path])))
-			});
-		}
-		return Object.freeze({ kind: 'value', path: Object.freeze([...component.path]) });
-	});
-	const stableReferencePath = strategy?.stableReferencePath;
-	return Object.freeze({
-		components: Object.freeze(components),
-		...(stableReferencePath === undefined
-			? {}
-			: { stableReferencePath: Object.freeze([...stableReferencePath]) })
-	});
-}
-
-function getPrimaryValueStrategy(dataType: string): MetricPrimaryValueStrategy | undefined {
-	const strategy = PRIMARY_VALUE_STRATEGIES[dataType];
-	if (strategy === undefined) return undefined;
-	if (strategy.kind === 'sum') {
-		return Object.freeze({
-			kind: 'sum',
-			arrayPath: Object.freeze([...strategy.arrayPath]),
-			valuePath: Object.freeze([...strategy.valuePath]),
-			multiplier: strategy.multiplier ?? 1
-		});
-	}
-	if (strategy.kind === 'duration') {
-		return Object.freeze({
-			kind: 'duration',
-			path: Object.freeze([...strategy.path]),
-			secondsMultiplier: strategy.secondsMultiplier,
-			intervalFallback: strategy.intervalFallback
-		});
-	}
-	return Object.freeze({
-		kind: 'direct',
-		path: Object.freeze([...strategy.path]),
-		multiplier: strategy.multiplier ?? 1
-	});
-}
 
 function getFilterStrategies(
 	dataType: string,
@@ -324,73 +249,71 @@ function getFilterStrategies(
 		selector: MetricFilterStrategy['selector'],
 		field: string,
 		comparison: MetricFilterStrategy['comparison'] = 'closedOpen'
-	): MetricFilterStrategy => Object.freeze({ axis, selector, field, comparison });
+	): MetricFilterStrategy => ({ axis, selector, field, comparison });
 	if (recordKind === 'sample') {
-		return Object.freeze({
+		return {
 			physical: make('physical', 'sample', `${prefix}.sample_time.physical_time`),
 			civil: make('civil', 'sample', `${prefix}.sample_time.civil_time`)
-		});
+		};
 	}
 	if (recordKind === 'interval') {
-		return Object.freeze({
+		return {
 			physical: make('physical', 'start', `${prefix}.interval.start_time`),
 			civil: make('civil', 'start', `${prefix}.interval.civil_start_time`)
-		});
+		};
 	}
 	if (recordKind === 'daily') {
-		return Object.freeze({ civil: make('civil', 'date', `${prefix}.date`) });
+		return { civil: make('civil', 'date', `${prefix}.date`) };
 	}
 	if (recordKind === 'session' && dataType === 'sleep') {
-		return Object.freeze({
+		return {
 			physical: make('physical', 'end', 'sleep.interval.end_time'),
 			civil: make('civil', 'end', 'sleep.interval.civil_end_time')
-		});
+		};
 	}
 	if (recordKind === 'session' && dataType === 'electrocardiogram') {
-		return Object.freeze({
+		return {
 			physical: make('physical', 'start', 'electrocardiogram.interval.start_time', 'lowerBoundOnly')
-		});
+		};
 	}
 	if (recordKind === 'session') {
-		return Object.freeze({
+		return {
 			civil: make('civil', 'start', `${prefix}.interval.civil_start_time`)
-		});
+		};
 	}
-	return Object.freeze({});
+	return {};
 }
 
-export const METRIC_DEFINITIONS: readonly MetricDefinition[] = Object.freeze(
-	definitions.map(
-		([
+export const METRIC_DEFINITIONS: readonly MetricDefinition[] = definitions.map(
+	([
+		dataType,
+		payloadField,
+		recordKind,
+		category,
+		scopeSuffix,
+		readMode,
+		webhook,
+		aggregation,
+		primaryUnit
+	]) => {
+		const primaryValueStrategy = PRIMARY_VALUE_STRATEGIES[dataType];
+
+		return {
 			dataType,
 			payloadField,
 			recordKind,
 			category,
-			scopeSuffix,
+			scope: `${GOOGLE_HEALTH_SCOPE_BASE}${scopeSuffix}.readonly`,
 			readMode,
 			webhook,
 			aggregation,
-			primaryUnit
-		]) => {
-			const primaryValueStrategy = getPrimaryValueStrategy(dataType);
-
-			return Object.freeze({
-				dataType,
-				payloadField,
-				recordKind,
-				category,
-				scope: `${GOOGLE_HEALTH_SCOPE_BASE}${scopeSuffix}.readonly`,
-				readMode,
-				webhook,
-				aggregation,
-				primaryUnit,
-				identityStrategy: getIdentityStrategy(dataType),
-				filterStrategies: getFilterStrategies(dataType, recordKind),
-				payloadLifecycleTimestamps: dataType === 'exercise' || dataType === 'sleep',
-				...(primaryValueStrategy === undefined ? {} : { primaryValueStrategy })
-			});
-		}
-	)
+			primaryUnit,
+			identityStrategy: IDENTITY_STRATEGIES[dataType] ?? { components: [] },
+			filterStrategies: getFilterStrategies(dataType, recordKind),
+			payloadLifecycleTimestamps: dataType === 'exercise' || dataType === 'sleep',
+			...(primaryValueStrategy === undefined ? {} : { primaryValueStrategy })
+		};
+	}
 );
 
 const metricDefinitionsByDataType = new Map(

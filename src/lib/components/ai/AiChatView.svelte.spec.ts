@@ -52,6 +52,21 @@ describe('AI chat', () => {
 		setLocale('en', { reload: false });
 	});
 
+	it('lets the reader write again after an answer fails', async () => {
+		const fetch = vi.fn(async () => new Response('busy', { status: 502 }));
+		vi.stubGlobal('fetch', fetch);
+		render(AiChatView, { chatId: CHAT });
+		const box = page.getByRole('textbox');
+		const send = page.getByRole('button', { name: 'Send' });
+		await box.fill('How did I sleep?');
+		await send.click();
+		await expect.element(page.getByRole('alert')).toBeVisible();
+
+		await box.fill('And last week?');
+		await send.click();
+		await expect.poll(() => fetch.mock.calls.length).toBe(2);
+	});
+
 	it('asks before deleting a chat', async () => {
 		render(AiChatView, { chatId: CHAT });
 		const trash = page.getByRole('button', { name: 'Delete chat' });

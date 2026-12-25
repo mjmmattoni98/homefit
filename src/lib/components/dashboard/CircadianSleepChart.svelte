@@ -240,7 +240,7 @@
 					{onpointerleave}
 				>
 					{#if width > 0}
-						{#each yTicks as tick (tick.label)}
+						{#each yTicks as tick (tick.y)}
 							<line
 								x1={LEFT}
 								x2={width - RIGHT}

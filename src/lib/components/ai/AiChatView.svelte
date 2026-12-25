@@ -326,7 +326,7 @@
 						aria-label={m.ai_chat_placeholder()}
 						placeholder={m.ai_chat_placeholder()}
 						maxlength={4000}
-						disabled={chat.status !== 'ready'}
+						disabled={chat.status === 'submitted' || chat.status === 'streaming'}
 						class="min-h-11 border-0 bg-transparent shadow-none"
 					/>
 					{#if chat.status === 'submitted' || chat.status === 'streaming'}

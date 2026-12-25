@@ -125,7 +125,8 @@ export function workloadRatio(records: ReadonlyMap<string, DayRecord>, to: strin
 	let oldest = to;
 	for (const day of records.keys()) if (day < oldest) oldest = day;
 	const end = dayNumber(to);
-	if (end - dayNumber(oldest) + 1 < 14) return null;
+	const historyDays = end - dayNumber(oldest) + 1;
+	if (historyDays < 14) return null;
 
 	let acute = 0;
 	let chronic = 0;
@@ -134,7 +135,8 @@ export function workloadRatio(records: ReadonlyMap<string, DayRecord>, to: strin
 		chronic += vol;
 		if (n >= end - 6) acute += vol;
 	}
-	const chronicWeekly = chronic / 4;
+	// With less than 28 days of history, average over the weeks that exist.
+	const chronicWeekly = chronic / (Math.min(28, historyDays) / 7);
 	if (chronicWeekly <= 0) return null;
 	return acute / chronicWeekly;
 }

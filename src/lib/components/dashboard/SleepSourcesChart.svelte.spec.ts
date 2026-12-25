@@ -54,6 +54,8 @@ const ghNights: GhNight[] = [
 	}
 ];
 
+const axisLabels = () => [...document.querySelectorAll('svg text')].map((text) => text.textContent);
+
 describe('SleepSourcesChart', () => {
 	it('renders matched nights, metric switcher, and Google Health stage summary', async () => {
 		const comparison = compareSleepSources(scNights, ghNights, 'UTC', '2026-04-01', '2026-04-02');
@@ -94,5 +96,24 @@ describe('SleepSourcesChart', () => {
 		await expect
 			.element(page.getByRole('slider'))
 			.toHaveAttribute('aria-valuetext', expect.stringContaining('Google Health'));
+	});
+
+	it('draws the times of a night that starts in the afternoon', async () => {
+		const dayShift: ScNight = {
+			...scNights[0],
+			wentToBed: Date.UTC(2026, 3, 1, 14, 0),
+			wokeUp: Date.UTC(2026, 3, 1, 22, 0)
+		};
+		const comparison = compareSleepSources(
+			[dayShift, scNights[1]],
+			ghNights,
+			'UTC',
+			'2026-04-01',
+			'2026-04-02'
+		);
+		render(SleepSourcesChart, { comparison });
+		await page.getByRole('radio', { name: 'Bed & wake' }).click();
+		// The axis spans a full day, so its first and last labels are the same time.
+		await expect.poll(() => axisLabels().filter((label) => label === '22:00').length).toBe(2);
 	});
 });

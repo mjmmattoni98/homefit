@@ -66,8 +66,10 @@
 					body: { chatId: activeChatId, message: outgoing.at(-1) }
 				})
 			}),
-			onFinish: async () => {
+			onFinish: async ({ isAbort, isError }) => {
 				await chatsQuery?.refresh();
+				// Only finished answers are saved, so opening the saved chat now would lose this one.
+				if (isAbort || isError) return;
 				if (chatId === null && activeChatId !== null) {
 					await goto(resolve('/dashboard/coach/chat/[id]', { id: activeChatId }), {
 						replaceState: true
@@ -85,11 +87,21 @@
 		await chat.sendMessage({ text: clean });
 	}
 
+	/** Empties the new-chat page; its own link leads to the page already open. */
+	function startOver() {
+		if (chatId !== null) return;
+		void chat?.stop();
+		chat = null;
+		prompt = '';
+		menuOpen = false;
+	}
+
 	async function remove(id: string) {
 		deleting = id;
 		try {
 			await deleteChat(id).updates(listChats);
 			if (id === chatId) await goto(resolve('/dashboard/coach/chat'));
+			else if (id === activeChatId) startOver();
 		} finally {
 			deleting = null;
 		}
@@ -179,6 +191,7 @@
 				href={resolve('/dashboard/coach/chat')}
 				class={buttonVariants({ size: 'icon-sm', variant: 'outline' })}
 				aria-label={m.ai_chat_new()}
+				onclick={startOver}
 			>
 				<PlusIcon />
 			</a>
@@ -253,6 +266,19 @@
 			<Alert.Root class="mt-8">
 				<AlertCircleIcon data-slot="icon" />
 				<Alert.Title>{m.ai_insight_unavailable()}</Alert.Title>
+			</Alert.Root>
+		{:else if chat === null && savedQuery?.error !== undefined}
+			<Alert.Root class="mt-8">
+				<AlertCircleIcon data-slot="icon" />
+				<Alert.Title>{m.ai_chat_not_opened()}</Alert.Title>
+				<Alert.Action>
+					<a
+						href={resolve('/dashboard/coach/chat')}
+						class={buttonVariants({ size: 'sm', variant: 'outline' })}
+					>
+						{m.ai_chat_new()}
+					</a>
+				</Alert.Action>
 			</Alert.Root>
 		{:else if chat === null}
 			<div class="mt-8 flex flex-col gap-4" aria-busy="true">

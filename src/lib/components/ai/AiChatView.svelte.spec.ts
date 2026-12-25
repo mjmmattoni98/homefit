@@ -17,9 +17,14 @@ const answer = (index: number) => [
 		]
 	}
 ];
-const mocks = vi.hoisted(() => ({ remove: vi.fn(), messages: [] as unknown[] }));
+const mocks = vi.hoisted(() => ({
+	remove: vi.fn(),
+	goto: vi.fn(),
+	messages: [] as unknown[],
+	loadError: undefined as unknown
+}));
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto: mocks.goto }));
 vi.mock('$app/paths', () => ({ resolve: (path: string) => path }));
 vi.mock('#lib/remote/ai.remote.js', () => ({
 	getAiStatus: () => ({
@@ -31,12 +36,36 @@ vi.mock('#lib/remote/ai.remote.js', () => ({
 		ready: true,
 		refresh: vi.fn()
 	}),
-	getChat: () => ({ current: { messages: mocks.messages }, ready: true }),
+	getChat: () =>
+		mocks.loadError === undefined
+			? { current: { messages: mocks.messages }, ready: true, error: undefined }
+			: { current: undefined, ready: false, error: mocks.loadError },
 	deleteChat: (id: string) => {
 		const result = Promise.resolve(mocks.remove(id));
 		return Object.assign(result, { updates: () => result });
 	}
 }));
+
+/** Answers each request with a stream the test writes to. */
+function stubStream(headers: Record<string, string> = {}) {
+	const stream = { push: (_event: object) => {}, end: () => {}, fail: () => {} };
+	vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+		const encoder = new TextEncoder();
+		const body = new ReadableStream({
+			start(controller) {
+				stream.push = (event) =>
+					controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+				stream.end = () => controller.close();
+				stream.fail = () => controller.error(new TypeError('network error'));
+				init.signal?.addEventListener('abort', () =>
+					controller.error(new DOMException('Aborted', 'AbortError'))
+				);
+			}
+		});
+		return new Response(body, { headers: { 'content-type': 'text/event-stream', ...headers } });
+	});
+	return stream;
+}
 
 const fromEnd = () =>
 	document.documentElement.scrollHeight - window.innerHeight - Math.round(window.scrollY);
@@ -44,6 +73,8 @@ const fromEnd = () =>
 describe('AI chat', () => {
 	beforeEach(async () => {
 		mocks.remove.mockReset();
+		mocks.goto.mockReset();
+		mocks.loadError = undefined;
 		mocks.messages = answer(1);
 		await page.viewport(1280, 800);
 	});
@@ -65,6 +96,62 @@ describe('AI chat', () => {
 		await box.fill('And last week?');
 		await send.click();
 		await expect.poll(() => fetch.mock.calls.length).toBe(2);
+	});
+
+	describe('the first answer of a new chat', () => {
+		async function ask() {
+			const stream = stubStream({ 'X-Chat-Id': CHAT });
+			render(AiChatView);
+			await page.getByRole('textbox').fill('How did I sleep?');
+			await page.getByRole('button', { name: 'Send' }).click();
+			await expect.element(page.getByText('How did I sleep?')).toBeVisible();
+			stream.push({ type: 'start', messageId: 'new' });
+			stream.push({ type: 'text-start', id: 'x' });
+			stream.push({ type: 'text-delta', id: 'x', delta: 'You slept well' });
+			await expect.element(page.getByText('You slept well')).toBeVisible();
+			return stream;
+		}
+
+		it('opens the saved chat once it is complete', async () => {
+			const stream = await ask();
+			stream.push({ type: 'text-end', id: 'x' });
+			stream.push({ type: 'finish' });
+			stream.end();
+			await expect.poll(() => mocks.goto.mock.calls.length).toBe(1);
+		});
+
+		it('stays on the page when stopped, and New chat empties it', async () => {
+			await ask();
+			await page.getByRole('button', { name: 'Stop' }).click();
+			await expect.element(page.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+			await expect.element(page.getByText('You slept well')).toBeVisible();
+			expect(mocks.goto).not.toHaveBeenCalled();
+
+			const link = page.getByRole('link', { name: 'New chat' });
+			link.element().addEventListener('click', (event) => event.preventDefault());
+			await link.click();
+			await expect.element(page.getByText('You slept well')).not.toBeInTheDocument();
+			await expect
+				.element(page.getByText('Ask a question or start with one of these:'))
+				.toBeVisible();
+		});
+
+		it('stays on the page with the error when it fails', async () => {
+			const stream = await ask();
+			stream.fail();
+			await expect.element(page.getByRole('alert')).toBeVisible();
+			await expect.element(page.getByText('You slept well')).toBeVisible();
+			expect(mocks.goto).not.toHaveBeenCalled();
+		});
+	});
+
+	it('says so when a chat cannot be opened', async () => {
+		mocks.loadError = new Error('Not found');
+		render(AiChatView, { chatId: CHAT });
+		await expect
+			.element(page.getByText('This chat could not be opened. It may have been deleted.'))
+			.toBeVisible();
+		await expect.element(page.getByRole('textbox')).not.toBeInTheDocument();
 	});
 
 	it('asks before deleting a chat', async () => {
@@ -113,17 +200,7 @@ describe('AI chat', () => {
 
 	it('keeps a growing answer in view until the reader scrolls up', async () => {
 		mocks.messages = [1, 2, 3, 4, 5, 6].flatMap(answer);
-		let push: (event: object) => void = () => {};
-		vi.stubGlobal('fetch', async () => {
-			const encoder = new TextEncoder();
-			const body = new ReadableStream({
-				start(controller) {
-					push = (event) =>
-						controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-				}
-			});
-			return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
-		});
+		const stream = stubStream();
 		render(AiChatView, { chatId: CHAT });
 		await expect.poll(fromEnd).toBeLessThan(5);
 
@@ -133,9 +210,10 @@ describe('AI chat', () => {
 		await expect.element(page.getByText('And this week?')).toBeInTheDocument();
 		await expect.poll(fromEnd).toBeLessThan(5);
 
-		const grow = (text: string) => push({ type: 'text-delta', id: 'x', delta: text.repeat(60) });
-		push({ type: 'start', messageId: 'new' });
-		push({ type: 'text-start', id: 'x' });
+		const grow = (text: string) =>
+			stream.push({ type: 'text-delta', id: 'x', delta: text.repeat(60) });
+		stream.push({ type: 'start', messageId: 'new' });
+		stream.push({ type: 'text-start', id: 'x' });
 		grow('Sleep held steady. ');
 		await expect.element(page.getByText('Sleep held steady.', { exact: false })).toBeVisible();
 		await expect.poll(fromEnd).toBeLessThan(5);

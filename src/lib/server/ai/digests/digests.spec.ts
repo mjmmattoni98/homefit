@@ -105,6 +105,26 @@ describe('AI digests', () => {
 		});
 	});
 
+	it('counts the last day of a finished week as missed, and of the current one as open', async () => {
+		await seedFitnessData();
+		const { data: onSunday } = await buildWeeklyDigest(
+			test.db,
+			userId,
+			'UTC',
+			'2026-12-14',
+			'2026-12-20'
+		);
+		expect(onSunday).toMatchObject({ goalCompletion: { completeDays: 1, plannedDaysSoFar: 6 } });
+		const { data: onMonday } = await buildWeeklyDigest(
+			test.db,
+			userId,
+			'UTC',
+			'2026-12-14',
+			'2026-12-21'
+		);
+		expect(onMonday).toMatchObject({ goalCompletion: { completeDays: 1, plannedDaysSoFar: 7 } });
+	});
+
 	it('marks a digest empty without treating a missing row as AI data', async () => {
 		const digest = await buildSleepDigest(
 			test.db,

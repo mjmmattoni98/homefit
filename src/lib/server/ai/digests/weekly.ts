@@ -51,7 +51,7 @@ export async function buildWeeklyDigest(
 	requireDateRange(previousFrom, weekSunday, 35);
 	const [dashboard, goalHistory, recentWorkouts, healthRows] = await Promise.all([
 		loadDashboard(db, userId, timeZone),
-		loadGoalHistory(db, userId, lastDay, daysElapsed),
+		loadGoalHistory(db, userId, today, daysElapsed, lastDay),
 		listWorkouts(db, userId, 500),
 		db
 			.select({

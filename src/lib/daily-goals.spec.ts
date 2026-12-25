@@ -216,6 +216,20 @@ describe('summarizeHistory', () => {
 		expect(history.bestStreak).toBe(5);
 	});
 
+	it('counts an unmet last day as missed once it is over', () => {
+		const days = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05'];
+		const history = summarizeHistory([goal], schedule, met(...days), '2026-11-09', 5, '2026-11-06');
+		expect(history.days.map((day) => day.status)).toEqual([
+			'done',
+			'done',
+			'done',
+			'done',
+			'missed'
+		]);
+		expect(history.currentStreak).toBe(0);
+		expect(history.bestStreak).toBe(4);
+	});
+
 	it('does not count goals met on rest days', () => {
 		const history = summarizeHistory(
 			[goal],

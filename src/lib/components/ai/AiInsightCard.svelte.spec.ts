@@ -147,6 +147,41 @@ describe('AI insight card', () => {
 		expect(mocks.updates.mock.calls[0]).toHaveLength(4);
 	});
 
+	it.each([
+		['Accept', mocks.accept],
+		['Ignore', mocks.dismiss]
+	])('keeps the suggestions when %s fails, so it can be tried again', async (name, action) => {
+		mocks.insight = {
+			createdAt: new Date('2026-12-21T12:00:00Z'),
+			stale: false,
+			content: {
+				suggestions: [
+					{ id: 'walk', name: 'Walk', unit: 'minutes', target: 20, reason: 'Recent activity.' }
+				],
+				handled: {}
+			}
+		};
+		action.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+		render(AiInsightCard, {
+			kind: 'goals',
+			subject: '',
+			title: 'Goal suggestions',
+			description: 'Small daily targets.',
+			action: 'Suggest goals'
+		});
+		const button = page.getByRole('button', { name });
+		await button.click();
+		await expect
+			.element(page.getByText('Your answer was not saved. Try again.'))
+			.toBeInTheDocument();
+		await button.click();
+		expect(action).toHaveBeenCalledTimes(2);
+		await expect
+			.element(page.getByText('Your answer was not saved. Try again.'))
+			.not.toBeInTheDocument();
+		expect(mocks.generate).not.toHaveBeenCalled();
+	});
+
 	it('says so when every goal suggestion has been answered', async () => {
 		const id = '11111111-1111-4111-8111-111111111111';
 		mocks.insight = {

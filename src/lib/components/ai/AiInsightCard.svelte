@@ -78,6 +78,7 @@
 	let failed = $state(false);
 	let notEnough = $state(false);
 	let limitReached = $state(false);
+	let suggestionFailed = $state(false);
 	let pendingSuggestion = $state<string | null>(null);
 
 	const atLimit = $derived(limitReached || (status?.remaining ?? 1) <= 0);
@@ -85,6 +86,7 @@
 	async function write() {
 		writing = true;
 		failed = false;
+		suggestionFailed = false;
 		notEnough = false;
 		limitReached = false;
 		try {
@@ -107,14 +109,15 @@
 
 	async function handleSuggestion(id: string, accepted: boolean) {
 		pendingSuggestion = id;
-		failed = false;
+		suggestionFailed = false;
 		try {
 			const answer = getInsight({ kind, subject });
 			if (accepted) {
 				await acceptSuggestion(id).updates(answer, getGoalDay, getGoalHistory, getGoals);
 			} else await dismissSuggestion(id).updates(answer);
 		} catch {
-			failed = true;
+			// The suggestions stay, so the same one can be tried again.
+			suggestionFailed = true;
 		} finally {
 			pendingSuggestion = null;
 		}
@@ -208,6 +211,12 @@
 					</div>
 				{/if}
 			{:else if goalContent}
+				{#if suggestionFailed}
+					<Alert.Root variant="destructive">
+						<AlertCircleIcon data-slot="icon" />
+						<Alert.Title>{m.ai_goals_not_saved()}</Alert.Title>
+					</Alert.Root>
+				{/if}
 				<ul class="border-t border-ink">
 					{#each openSuggestions as suggestion (suggestion.id)}
 						<li

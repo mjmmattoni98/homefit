@@ -503,11 +503,7 @@ async function commitPage(
 			userId: connection.userId,
 			generation: connection.generation
 		};
-		const syncId = `${cursor.mode}:${connection.generation}:${cursor.dataType}:${epoch}`;
-		const applied = await applyPoints(tx, owner, definition.dataType, page.points, {
-			syncId,
-			seenEpoch: epoch
-		});
+		const applied = await applyPoints(tx, owner, definition.dataType, page.points, epoch);
 		const hadMalformed = cursor.hadMalformed || page.malformed > 0;
 		const unitEnds = page.completion.nextPageToken === undefined;
 		let deleted = 0;

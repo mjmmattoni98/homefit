@@ -59,8 +59,7 @@ export const getMetricRecords = query(
 );
 
 export const beginConnection = command(
-	v.object({ returnPath: v.pipe(v.string(), v.maxLength(200)) }),
-	async ({ returnPath }) => await begin(db, requireGoogleHealth(), requireUserId(), returnPath)
+	async () => await begin(db, requireGoogleHealth(), requireUserId())
 );
 
 export const syncNow = command(async () => {

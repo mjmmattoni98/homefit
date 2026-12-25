@@ -63,7 +63,7 @@ describe('GoogleHealthImportCard', () => {
 		await expect.element(page.getByText('Not connected')).toBeInTheDocument();
 		await page.getByRole('button', { name: 'Connect Google Health' }).click();
 
-		expect(mocks.beginConnection).toHaveBeenCalledWith({ returnPath: '/dashboard/import' });
+		expect(mocks.beginConnection).toHaveBeenCalledWith();
 		expect(navigate).toHaveBeenCalledWith('https://accounts.google.com/');
 	});
 

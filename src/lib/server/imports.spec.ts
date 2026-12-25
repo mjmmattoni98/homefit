@@ -161,7 +161,6 @@ describe('sleep imports', () => {
 		await db.insert(healthDataPoint).values({
 			connectionId: connection.id,
 			userId: owner,
-			provider: 'google_health',
 			recordKey: 'gh-sleep-1',
 			dataType: 'sleep',
 			category: 'sleep',
@@ -181,8 +180,7 @@ describe('sleep imports', () => {
 					minutesLight: 245,
 					minutesRem: 100
 				}
-			},
-			lastSeenSyncId: 'sync-1'
+			}
 		});
 		await backfillSleepDurations(db);
 
@@ -235,10 +233,7 @@ describe('sleep imports', () => {
 			{ connectionId: connection.id, userId: owner, generation: 1 },
 			'sleep',
 			[point],
-			{
-				syncId: 'sync-stored',
-				seenEpoch: 1
-			}
+			1
 		);
 
 		const [stored] = await listGoogleSleepNights(db, owner, 'UTC');

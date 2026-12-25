@@ -170,10 +170,8 @@ export async function getConnectionStatus(
 export async function beginConnection(
 	db: Database,
 	config: GoogleHealthConfig,
-	userId: string,
-	returnPath: string
+	userId: string
 ): Promise<{ authorizationUrl: string }> {
-	if (returnPath !== IMPORT_RETURN_PATH) throw new Error('Invalid Google Health return path');
 	const state = randomBytes(32).toString('base64url');
 	const authorizationUrl = buildAuthorizationUrl({
 		clientId: config.clientId,
@@ -194,7 +192,6 @@ export async function beginConnection(
 	await db.insert(googleHealthOAuthState).values({
 		userId,
 		stateDigest: sha256Base64Url(state),
-		returnPath,
 		expectedConnectionId: connection?.id ?? null,
 		expectedGeneration: connection?.generation ?? null,
 		expiresAt: new Date(Date.now() + OAUTH_STATE_LIFETIME_MS)
@@ -228,7 +225,6 @@ export async function completeConnection(
 	// The callback must land in the same HomeFit session that started the authorization.
 	if (oauthState === undefined || oauthState.userId !== args.userId)
 		throw flowError('invalid_state');
-	if (oauthState.returnPath !== IMPORT_RETURN_PATH) throw flowError('invalid_return_path');
 
 	const tokens = await exchangeAuthorizationCode({
 		code: args.code,

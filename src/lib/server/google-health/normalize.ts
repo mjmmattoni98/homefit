@@ -703,7 +703,6 @@ export function normalizeGooglePoint(
 		: undefined;
 
 	return {
-		provider: 'google_health',
 		recordKey: sha256Base64Url(`${definition.dataType}\n${canonicalJson(identity)}`),
 		...(googleDataPointName === undefined ? {} : { googleDataPointName }),
 		dataType: definition.dataType,

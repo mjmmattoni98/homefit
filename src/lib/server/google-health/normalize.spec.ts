@@ -113,7 +113,6 @@ describe('Google Health point normalization', () => {
 		});
 
 		expect(point).toMatchObject({
-			provider: 'google_health',
 			googleDataPointName: 'users/health-user/dataTypes/sleep/dataPoints/sleep-1234',
 			dataType: 'sleep',
 			category: 'sleep',

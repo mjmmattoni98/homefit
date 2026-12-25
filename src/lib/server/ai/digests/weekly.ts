@@ -1,14 +1,14 @@
 import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { dayFromNumber, dayNumber } from '#lib/days.js';
 import { recordsByDay, summarizePeriod, type Period } from '#lib/overview.js';
+import { mean } from '#lib/stats.js';
 import type { Database } from '../../db/types';
 import { loadDashboard } from '../../dashboard';
 import { loadGoalHistory } from '../../daily-goals';
 import { healthDailySummary } from '../../db/schema';
 import { metricMetadata } from '../../google-health/records';
 import { listWorkouts } from '../../workouts';
-import type { AiDigest } from './shared';
-import { requireDateRange, round } from './shared';
+import { hours, round, type AiDigest } from './shared';
 
 const HEALTH_TYPES = [
 	'steps',
@@ -19,7 +19,6 @@ const HEALTH_TYPES = [
 ] as const;
 
 function periodShape(records: ReturnType<typeof recordsByDay>, from: string, to: string) {
-	requireDateRange(from, to);
 	const period = (dayNumber(to) - dayNumber(from) + 1) as Period;
 	const summary = summarizePeriod(records, to, period);
 	return {
@@ -27,7 +26,7 @@ function periodShape(records: ReturnType<typeof recordsByDay>, from: string, to:
 		to,
 		nights: summary.nights.length,
 		qualityAverage: round(summary.quality),
-		asleepHours: round(summary.asleep === null ? null : summary.asleep / 3600),
+		asleepHours: hours(summary.asleep),
 		efficiencyPercent: round(summary.efficiency),
 		workouts: summary.workouts,
 		trainingDays: summary.trainingDays,
@@ -48,7 +47,6 @@ export async function buildWeeklyDigest(
 	const lastDay = inProgress ? today : weekSunday;
 	const daysElapsed = dayNumber(lastDay) - dayNumber(weekMonday) + 1;
 	const previousFrom = dayFromNumber(dayNumber(weekMonday) - 28);
-	requireDateRange(previousFrom, weekSunday, 35);
 	const [dashboard, goalHistory, recentWorkouts, healthRows] = await Promise.all([
 		loadDashboard(db, userId, timeZone),
 		loadGoalHistory(db, userId, today, daysElapsed, lastDay),
@@ -88,12 +86,6 @@ export async function buildWeeklyDigest(
 	const googleNights = dashboard.googleSleepNights.filter(
 		(night) => night.night >= weekMonday && night.night <= weekSunday
 	);
-	const googleAsleepHours =
-		googleNights.length === 0
-			? null
-			: googleNights.reduce((sum, night) => sum + night.timeAsleepSeconds, 0) /
-				googleNights.length /
-				3600;
 	const exerciseCounts = new Map<string, number>();
 	for (const workout of currentWorkouts) {
 		for (const title of workout.exerciseTitles) {
@@ -124,7 +116,7 @@ export async function buildWeeklyDigest(
 	const healthDigest = [...health.entries()].map(([dataType, metric]) => ({
 		dataType,
 		unit: metric.unit,
-		average: round(metric.values.reduce((sum, value) => sum + value, 0) / metric.values.length),
+		average: round(mean(metric.values)),
 		latest: metric.latest
 	}));
 
@@ -140,7 +132,7 @@ export async function buildWeeklyDigest(
 			current: {
 				...current,
 				googleSleepNights: googleNights.length,
-				googleAsleepHours: round(googleAsleepHours)
+				googleAsleepHours: hours(mean(googleNights.map((night) => night.timeAsleepSeconds)))
 			},
 			// Per week, so it compares with one week rather than with the sum of four.
 			typicalPreviousWeek: {
@@ -164,8 +156,6 @@ export async function buildWeeklyDigest(
 				bestStreak: goalHistory.bestStreak
 			},
 			training: {
-				workouts: current.workouts,
-				volumeKg: current.volumeKg,
 				topExercises: [...exerciseCounts.entries()]
 					.sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
 					.slice(0, 5)

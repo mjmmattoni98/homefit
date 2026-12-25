@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import * as v from 'valibot';
-import { command, getRequestEvent, query } from '$app/server';
+import { command, query } from '$app/server';
 import * as m from '#lib/paraglide/messages.js';
 import { CSV_DELETE_CONFIRMATION } from '#lib/csv/confirmation.js';
 import { workoutSchema } from '#lib/csv/hevy-schema.js';
@@ -13,14 +13,9 @@ import {
 	ImportTimeZoneChangedError,
 	withImportTimeZone
 } from '#lib/server/csv-settings.js';
-import {
-	listScaleWeights,
-	loadDashboard,
-	loadSleepWindow,
-	resolveTimeZone
-} from '#lib/server/dashboard.js';
+import { listScaleWeights, loadDashboard, loadSleepWindow } from '#lib/server/dashboard.js';
 import { db } from '#lib/server/db/index.js';
-import { requireUserId } from '#lib/server/session.js';
+import { requestContext, requireUserId } from '#lib/server/session.js';
 import { importSleepRecords, removeAllSleepRecords } from '#lib/server/sleep.js';
 import {
 	AmbiguousWorkoutError,
@@ -30,20 +25,17 @@ import {
 	listExercises,
 	removeAllWorkouts
 } from '#lib/server/workouts.js';
-import { TIME_ZONE_COOKIE } from '#lib/time-zone.js';
 
 const text = (max = 2_000) => v.pipe(v.string(), v.maxLength(max));
 export const getDashboard = query(async () => {
-	const userId = requireUserId();
-	const timeZone = resolveTimeZone(getRequestEvent().cookies.get(TIME_ZONE_COOKIE));
+	const { userId, timeZone } = requestContext();
 	return await loadDashboard(db, userId, timeZone);
 });
 
 export const getSleepWindow = query(
 	v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(366)),
 	async (days) => {
-		const userId = requireUserId();
-		const timeZone = resolveTimeZone(getRequestEvent().cookies.get(TIME_ZONE_COOKIE));
+		const { userId, timeZone } = requestContext();
 		return await loadSleepWindow(db, userId, timeZone, days);
 	}
 );
@@ -99,16 +91,13 @@ export const importWorkoutBatch = command(
 	}
 );
 
-const validZones = new Set<string>();
 const zone = v.pipe(
 	v.string(),
 	v.maxLength(100),
 	v.check((value) => {
 		if (/^[+-]/.test(value)) return false;
-		if (validZones.has(value)) return true;
 		try {
 			new Intl.DateTimeFormat('en', { timeZone: value });
-			if (validZones.size < 1_000) validZones.add(value);
 			return true;
 		} catch {
 			return false;

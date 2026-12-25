@@ -1,41 +1,23 @@
 import { eq } from 'drizzle-orm';
-import { MockLanguageModelV4 } from 'ai/test';
-import type { LanguageModelV4GenerateResult } from '@ai-sdk/provider';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { dailyGoal, sleepRecord, workout, workoutSet } from '../db/schema';
 import { createTestDatabase, createUser, type TestDatabase } from '../testing/database';
-import type { AiConfig, AiModel } from './config';
-import { acceptSuggestion, dismissSuggestion, generateInsight, getInsight } from './insights';
+import { fakeAiConfig, generatingConfig } from '../testing/fake-ai';
+import { nightRow } from '../testing/sleep';
+import {
+	acceptSuggestion,
+	dismissSuggestion,
+	generateInsight,
+	getInsight,
+	type InsightContext
+} from './insights';
 
-const usage = {
-	inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
-	outputTokens: { total: 10, text: 10, reasoning: 0 }
+const context: InsightContext = {
+	timeZone: 'UTC',
+	today: '2026-12-21',
+	locale: 'en',
+	countUsage: true
 };
-
-function fakeConfig(output: unknown, fail = false): AiConfig {
-	const generated = {
-		content: [{ type: 'text', text: JSON.stringify(output) }],
-		finishReason: { unified: 'stop', raw: 'stop' },
-		usage,
-		warnings: []
-	} satisfies LanguageModelV4GenerateResult;
-	const model = new MockLanguageModelV4({
-		modelId: 'test/model',
-		doGenerate: fail
-			? async () => {
-					throw new Error('gateway unavailable');
-				}
-			: generated
-	});
-	return {
-		modelId: 'test/model',
-		dailyLimit: 3,
-		getGateway: async () => {
-			throw new Error('not used');
-		},
-		getModel: async () => model as unknown as AiModel
-	};
-}
 
 describe('AI insights', () => {
 	let test: TestDatabase;
@@ -51,18 +33,7 @@ describe('AI insights', () => {
 	});
 
 	async function seedSleep() {
-		await test.db.insert(sleepRecord).values({
-			userId,
-			wentToBed: new Date('2026-12-20T22:30:00Z'),
-			wokeUp: new Date('2026-12-21T06:30:00Z'),
-			sleepQuality: 82,
-			timeInBedSeconds: 8 * 3600,
-			timeAsleepSeconds: 7.25 * 3600,
-			asleepAfterSeconds: 15 * 60,
-			didSnore: false,
-			snoreTimeSeconds: 0,
-			notes: ['Late meal']
-		});
+		await test.db.insert(sleepRecord).values(nightRow(userId, '2026-12-21T06:30:00Z'));
 	}
 
 	async function seedTraining() {
@@ -98,16 +69,9 @@ describe('AI insights', () => {
 			],
 			suggestions: ['Keep a consistent bedtime', 'Add more nights before comparing notes']
 		};
-		const context = {
-			timeZone: 'UTC',
-			today: '2026-12-21',
-			day: '2026-12-21',
-			locale: 'en' as const,
-			countUsage: true
-		};
 		const saved = await generateInsight(
 			test.db,
-			fakeConfig(content),
+			generatingConfig(content),
 			userId,
 			'sleep',
 			'7',
@@ -119,58 +83,45 @@ describe('AI insights', () => {
 		const reloaded = await getInsight(test.db, userId, 'sleep', '7', context);
 		expect(reloaded?.content).toEqual(content);
 		expect(reloaded?.stale).toBe(false);
-		await test.db.insert(sleepRecord).values({
-			userId,
-			wentToBed: new Date('2026-12-19T22:30:00Z'),
-			wokeUp: new Date('2026-12-20T06:30:00Z'),
-			sleepQuality: 75,
-			timeInBedSeconds: 8 * 3600,
-			timeAsleepSeconds: 6.5 * 3600,
-			asleepAfterSeconds: 30 * 60,
-			didSnore: false,
-			snoreTimeSeconds: 0
-		});
+		await test.db.insert(sleepRecord).values(nightRow(userId, '2026-12-20T06:30:00Z'));
 		expect((await getInsight(test.db, userId, 'sleep', '7', context))?.stale).toBe(true);
 	});
 
 	it('refunds usage and reports unavailable on model failure', async () => {
 		await seedSleep();
+		const failing = fakeAiConfig(1, {
+			doGenerate: async () => {
+				throw new Error('gateway unavailable');
+			}
+		});
 		await expect(
-			generateInsight(test.db, fakeConfig({}, true), userId, 'sleep', '7', {
-				timeZone: 'UTC',
-				today: '2026-12-21',
-				day: '2026-12-21',
-				locale: 'en',
-				countUsage: true
-			})
+			generateInsight(test.db, failing, userId, 'sleep', '7', context)
 		).rejects.toMatchObject({ code: 'unavailable' });
 		await expect(
 			generateInsight(
 				test.db,
-				fakeConfig({
-					headline: 'You recovered well',
-					points: [
-						{ text: 'Point one', confidence: 'low' },
-						{ text: 'Point two', confidence: 'low' },
-						{ text: 'Point three', confidence: 'low' }
-					],
-					suggestions: ['Try again', 'Collect more data']
-				}),
+				generatingConfig(
+					{
+						headline: 'You recovered well',
+						points: [
+							{ text: 'Point one', confidence: 'low' },
+							{ text: 'Point two', confidence: 'low' },
+							{ text: 'Point three', confidence: 'low' }
+						],
+						suggestions: ['Try again', 'Collect more data']
+					},
+					1
+				),
 				userId,
 				'sleep',
 				'7',
-				{
-					timeZone: 'UTC',
-					today: '2026-12-21',
-					day: '2026-12-21',
-					locale: 'en',
-					countUsage: true
-				}
+				context
 			)
 		).resolves.toBeDefined();
 	});
 
 	it('drops duplicate goal suggestions and handles accept/dismiss idempotently', async () => {
+		const uncounted = { ...context, countUsage: false };
 		await seedTraining();
 		const content = {
 			suggestions: [
@@ -197,13 +148,7 @@ describe('AI insights', () => {
 				}
 			]
 		};
-		await generateInsight(test.db, fakeConfig(content), userId, 'goals', '', {
-			timeZone: 'UTC',
-			today: '2026-12-21',
-			day: '2026-12-21',
-			locale: 'en',
-			countUsage: false
-		});
+		await generateInsight(test.db, generatingConfig(content), userId, 'goals', '', uncounted);
 
 		await acceptSuggestion(test.db, userId, '11111111-1111-4111-8111-111111111111', '2026-12-21');
 		await acceptSuggestion(test.db, userId, '11111111-1111-4111-8111-111111111111', '2026-12-21');
@@ -215,13 +160,7 @@ describe('AI insights', () => {
 				.from(dailyGoal)
 				.where(eq(dailyGoal.userId, userId))
 		).toEqual([{ name: 'Walk' }]);
-		const insight = await getInsight(test.db, userId, 'goals', '', {
-			timeZone: 'UTC',
-			today: '2026-12-21',
-			day: '2026-12-21',
-			locale: 'en',
-			countUsage: false
-		});
+		const insight = await getInsight(test.db, userId, 'goals', '', uncounted);
 		expect(insight?.content).toMatchObject({
 			handled: {
 				'11111111-1111-4111-8111-111111111111': 'accepted',

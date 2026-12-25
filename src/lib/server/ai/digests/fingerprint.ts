@@ -1,20 +1,7 @@
 import { createHash } from 'node:crypto';
+import { canonicalJson } from '../../google-health/normalize';
 
-function canonical(value: unknown): unknown {
-	if (Array.isArray(value)) return value.map(canonical);
-	if (value !== null && typeof value === 'object') {
-		const result: Record<string, unknown> = {};
-		for (const key of Object.keys(value).sort()) {
-			const item = (value as Record<string, unknown>)[key];
-			if (item !== undefined) result[key] = canonical(item);
-		}
-		return result;
-	}
-	return value;
-}
-
+/** Saved with each insight: digests must hash alike across releases or every insight looks stale. */
 export function fingerprint(value: unknown): string {
-	return createHash('sha256')
-		.update(JSON.stringify(canonical(value)))
-		.digest('hex');
+	return createHash('sha256').update(canonicalJson(value)).digest('hex');
 }

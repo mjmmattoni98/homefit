@@ -11,12 +11,17 @@ export function round(value: number | null | undefined, digits = 2): number | nu
 		: null;
 }
 
-export function requireDateRange(from: string, to: string, maximumDays = 366): number {
+/** Seconds as rounded hours. */
+export function hours(seconds: number | null): number | null {
+	return seconds === null ? null : round(seconds / 3600);
+}
+
+export function requireDateRange(from: string, to: string): number {
 	const days = dayNumber(to) - dayNumber(from) + 1;
 	if (
 		!Number.isSafeInteger(days) ||
 		days < 1 ||
-		days > maximumDays ||
+		days > 366 ||
 		dayFromNumber(dayNumber(from)) !== from ||
 		dayFromNumber(dayNumber(to)) !== to
 	) {

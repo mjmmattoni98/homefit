@@ -1,11 +1,11 @@
 import { and, desc, eq } from 'drizzle-orm';
-import { NoObjectGeneratedError, Output, generateText } from 'ai';
+import { NoObjectGeneratedError, Output, generateText, type LanguageModel } from 'ai';
 import { weekStart } from '#lib/days.js';
 import type { Period } from '#lib/overview.js';
 import { listGoals, createGoal } from '../daily-goals';
 import { aiInsight } from '../db/schema';
 import type { Database } from '../db/types';
-import type { AiConfig, AiModel } from './config';
+import type { AiConfig } from './config';
 import { buildExerciseDigest } from './digests/exercise';
 import { fingerprint } from './digests/fingerprint';
 import { buildGoalsDigest } from './digests/goals';
@@ -42,8 +42,8 @@ const PERIODS = new Map<string, Period>([
 
 export interface InsightContext {
 	timeZone: string;
+	/** The user's local date, which a counted request also counts against. */
 	today: string;
-	day: string;
 	locale: AiLocale;
 	countUsage: boolean;
 }
@@ -99,7 +99,11 @@ export async function getInsight(
 	context: InsightContext
 ): Promise<SavedInsight | null> {
 	const [row] = await db
-		.select()
+		.select({
+			content: aiInsight.content,
+			createdAt: aiInsight.createdAt,
+			fingerprint: aiInsight.fingerprint
+		})
 		.from(aiInsight)
 		.where(
 			and(eq(aiInsight.userId, userId), eq(aiInsight.kind, kind), eq(aiInsight.subject, subject))
@@ -153,7 +157,7 @@ const MAX_ATTEMPTS = 3;
  * models now and then fill a field with a placeholder or their own notes.
  */
 async function writeAnswer(
-	model: AiModel,
+	model: LanguageModel,
 	kind: AiInsightKind,
 	context: InsightContext,
 	data: unknown
@@ -199,13 +203,12 @@ export async function generateInsight(
 
 	let consumed = false;
 	if (context.countUsage) {
-		consumed = await consumeAiRequest(db, userId, context.day, ai.dailyLimit);
+		consumed = await consumeAiRequest(db, userId, context.today, ai.dailyLimit);
 		if (!consumed) throw new AiLimitError();
 	}
 
 	try {
-		const model = await ai.getModel();
-		const output = await writeAnswer(model, kind, context, digest.data);
+		const output = await writeAnswer(ai.model, kind, context, digest.data);
 		const parsed =
 			kind === 'goals'
 				? await sanitizeGoalAnswer(db, userId, output as GoalsAnswer, context.today)
@@ -235,29 +238,37 @@ export async function generateInsight(
 		await recordAiLocale(db, userId, context.locale);
 		return { content: parsed, createdAt: new Date(), stale: false };
 	} catch (cause) {
-		if (consumed) await refundAiRequest(db, userId, context.day);
-		if (
-			cause instanceof AiNotEnoughDataError ||
-			cause instanceof AiDisabledError ||
-			cause instanceof AiLimitError ||
-			cause instanceof AiNotFoundError
-		) {
-			throw cause;
-		}
+		if (consumed) await refundAiRequest(db, userId, context.today);
 		throw new AiUnavailableError({ cause });
 	}
 }
 
-async function loadGoalInsight(db: Database, userId: string): Promise<GoalsInsightContent | null> {
+const goalsInsight = (userId: string) =>
+	and(eq(aiInsight.userId, userId), eq(aiInsight.kind, 'goals'), eq(aiInsight.subject, ''));
+
+async function loadSuggestion(db: Database, userId: string, suggestionId: string) {
 	const [row] = await db
 		.select({ content: aiInsight.content })
 		.from(aiInsight)
-		.where(
-			and(eq(aiInsight.userId, userId), eq(aiInsight.kind, 'goals'), eq(aiInsight.subject, ''))
-		)
-		.orderBy(desc(aiInsight.createdAt))
-		.limit(1);
-	return row === undefined ? null : goalsInsightSchema.parse(row.content);
+		.where(goalsInsight(userId));
+	if (row === undefined) throw new AiNotFoundError();
+	const content = goalsInsightSchema.parse(row.content);
+	const suggestion = content.suggestions.find((item) => item.id === suggestionId);
+	if (suggestion === undefined) throw new AiNotFoundError();
+	return { content, suggestion };
+}
+
+async function markHandled(
+	db: Database,
+	userId: string,
+	content: GoalsInsightContent,
+	suggestionId: string,
+	state: 'accepted' | 'dismissed'
+): Promise<void> {
+	await db
+		.update(aiInsight)
+		.set({ content: { ...content, handled: { ...content.handled, [suggestionId]: state } } })
+		.where(goalsInsight(userId));
 }
 
 export async function acceptSuggestion(
@@ -265,30 +276,16 @@ export async function acceptSuggestion(
 	userId: string,
 	suggestionId: string,
 	today: string
-): Promise<{ goalId: string | null }> {
-	const content = await loadGoalInsight(db, userId);
-	if (content === null) throw new AiNotFoundError();
-	const suggestion = content.suggestions.find((item) => item.id === suggestionId);
-	if (suggestion === undefined) throw new AiNotFoundError();
-	if (content.handled[suggestionId] !== undefined) return { goalId: null };
-	const goalId = await createGoal(db, userId, today, {
+): Promise<void> {
+	const { content, suggestion } = await loadSuggestion(db, userId, suggestionId);
+	if (content.handled[suggestionId] !== undefined) return;
+	await createGoal(db, userId, today, {
 		name: suggestion.name,
 		unit: suggestion.unit,
 		target: suggestion.target,
 		tracksSpeed: false
 	});
-	await db
-		.update(aiInsight)
-		.set({
-			content: {
-				...content,
-				handled: { ...content.handled, [suggestionId]: 'accepted' }
-			}
-		})
-		.where(
-			and(eq(aiInsight.userId, userId), eq(aiInsight.kind, 'goals'), eq(aiInsight.subject, ''))
-		);
-	return { goalId };
+	await markHandled(db, userId, content, suggestionId, 'accepted');
 }
 
 export async function dismissSuggestion(
@@ -296,21 +293,7 @@ export async function dismissSuggestion(
 	userId: string,
 	suggestionId: string
 ): Promise<void> {
-	const content = await loadGoalInsight(db, userId);
-	if (content === null) throw new AiNotFoundError();
-	if (!content.suggestions.some((item) => item.id === suggestionId)) {
-		throw new AiNotFoundError();
-	}
+	const { content } = await loadSuggestion(db, userId, suggestionId);
 	if (content.handled[suggestionId] !== undefined) return;
-	await db
-		.update(aiInsight)
-		.set({
-			content: {
-				...content,
-				handled: { ...content.handled, [suggestionId]: 'dismissed' }
-			}
-		})
-		.where(
-			and(eq(aiInsight.userId, userId), eq(aiInsight.kind, 'goals'), eq(aiInsight.subject, ''))
-		);
+	await markHandled(db, userId, content, suggestionId, 'dismissed');
 }

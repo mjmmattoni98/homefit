@@ -27,20 +27,15 @@ export async function aiStatus(
 	configured: boolean,
 	limit: number
 ): Promise<AiStatus> {
-	const [settingsRow, usageRow] = await Promise.all([
-		db
-			.select({ enabled: aiSettings.enabled })
-			.from(aiSettings)
-			.where(eq(aiSettings.userId, userId))
-			.limit(1),
+	const [enabled, [usageRow]] = await Promise.all([
+		isAiEnabled(db, userId),
 		db
 			.select({ count: aiUsage.count })
 			.from(aiUsage)
 			.where(and(eq(aiUsage.userId, userId), eq(aiUsage.day, day)))
 			.limit(1)
 	]);
-	const enabled = settingsRow[0]?.enabled ?? true;
-	const used = usageRow[0]?.count ?? 0;
+	const used = usageRow?.count ?? 0;
 	return {
 		configured,
 		enabled,

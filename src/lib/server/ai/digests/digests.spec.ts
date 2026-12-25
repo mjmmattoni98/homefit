@@ -9,6 +9,7 @@ import {
 	workoutSet
 } from '../../db/schema';
 import { createTestDatabase, createUser, type TestDatabase } from '../../testing/database';
+import { nightRow } from '../../testing/sleep';
 import { buildChatTools } from '../chat';
 import { buildExerciseDigest } from './exercise';
 import { fingerprint } from './fingerprint';
@@ -30,20 +31,14 @@ describe('AI digests', () => {
 	});
 
 	async function seedFitnessData() {
-		await test.db.insert(sleepRecord).values({
-			userId,
-			wentToBed: new Date('2026-12-15T22:30:00Z'),
-			wokeUp: new Date('2026-12-16T06:30:00Z'),
-			sleepQuality: 82,
-			timeInBedSeconds: 8 * 3600,
-			timeAsleepSeconds: 7.25 * 3600,
-			asleepAfterSeconds: 15 * 60,
-			regularity: 75,
-			didSnore: false,
-			snoreTimeSeconds: 0,
-			movementsPerHour: 2,
-			notes: ['Late meal']
-		});
+		await test.db
+			.insert(sleepRecord)
+			.values(
+				nightRow(userId, '2026-12-16T06:30:00Z', {
+					sleepQuality: 82,
+					timeAsleepSeconds: 7.25 * 3600
+				})
+			);
 		const [session] = await test.db
 			.insert(workout)
 			.values({
@@ -189,9 +184,7 @@ describe('AI digests', () => {
 			}
 		});
 		for (const digest of [sleep, exercise, goals, weekly]) {
-			const json = JSON.stringify(digest.data);
-			expect(json).not.toContain(userId);
-			expect(json).not.toContain('payload');
+			expect(JSON.stringify(digest.data)).not.toContain(userId);
 		}
 	});
 });

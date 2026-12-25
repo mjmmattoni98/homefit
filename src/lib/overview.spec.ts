@@ -153,6 +153,14 @@ describe('workloadRatio', () => {
 		// Total 28d = 9000 -> weekly baseline = 2250; acute 7d = 3000 -> ACWR = 3000 / 2250 = 1.333...
 		expect(workloadRatio(records, '2026-10-28')).toBeCloseTo(3000 / 2250);
 	});
+
+	it.each([14, 20, 27, 28, 40])('is 1 for steady training with %i days of history', (days) => {
+		const end = Date.parse('2026-10-28T00:00:00Z');
+		const steady = Array.from({ length: days }, (_, index) =>
+			training(new Date(end - index * 86_400_000).toISOString().slice(0, 10), 1000)
+		);
+		expect(workloadRatio(recordsByDay([], steady), '2026-10-28')).toBeCloseTo(1);
+	});
 });
 
 describe('chartGranularity', () => {

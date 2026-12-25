@@ -7,15 +7,12 @@
 
 	let {
 		data,
-		unit,
-		tooltipLabel = tooltipDate
+		unit
 	}: {
 		/** One bar per entry, oldest first. */
 		data: { date: Date; volume: number }[];
 		/** Custom label/unit for the bar series (defaults to localized volume kg). */
 		unit?: string;
-		/** Tooltip heading for a bar's date. */
-		tooltipLabel?: (date: Date) => string;
 	} = $props();
 
 	const seriesLabel = $derived(unit ?? m.volume_kg());
@@ -71,10 +68,7 @@
 			}}
 		>
 			{#snippet tooltip()}
-				<Chart.Tooltip
-					labelFormatter={(value: unknown) =>
-						value instanceof Date ? tooltipLabel(value) : String(value)}
-				/>
+				<Chart.Tooltip labelFormatter={tooltipDate} />
 			{/snippet}
 		</BarChart>
 	</Chart.Container>

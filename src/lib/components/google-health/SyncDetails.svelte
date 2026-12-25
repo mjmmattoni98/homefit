@@ -7,7 +7,7 @@
 
 	let { connection, compact = false }: { connection: ConnectionStatusView; compact?: boolean } =
 		$props();
-	const issues = $derived(connection.syncIssues ?? []);
+	const issues = $derived(connection.syncIssues);
 	const retryTime = (timestamp: number) =>
 		formatDate(timestamp, {
 			day: 'numeric',

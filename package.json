@@ -25,7 +25,6 @@
 		"db:start": "docker compose -f compose.yaml -f compose.dev.yaml up -d db",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
-		"db:push": "drizzle-kit push",
 		"db:studio": "drizzle-kit studio",
 		"auth:schema": "auth generate --config scripts/better-auth.config.ts --output src/lib/server/db/auth.schema.ts --yes && bun fmt --no-script src/lib/server/db/auth.schema.ts"
 	},

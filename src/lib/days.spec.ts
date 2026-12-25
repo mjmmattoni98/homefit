@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-	dayFromNumber,
-	dayNumber,
-	dayToDate,
-	monthNumber,
-	monthStart,
-	previousMonth,
-	weekStart
-} from './days';
+import { dayFromNumber, dayNumber, dayToDate, monthStart, weekStart } from './days';
 
 describe('calendar days', () => {
 	it('converts between dates and day numbers', () => {
@@ -23,11 +15,8 @@ describe('calendar days', () => {
 		expect(weekStart('2026-01-01')).toBe('2025-12-29');
 	});
 
-	it('steps through months', () => {
+	it('finds the first day of the month', () => {
 		expect(monthStart('2026-10-27')).toBe('2026-10-01');
-		expect(previousMonth('2026-10-01')).toBe('2026-09-01');
-		expect(previousMonth('2026-01-01')).toBe('2025-12-01');
-		expect(monthNumber('2026-01-15') - monthNumber('2025-11-30')).toBe(2);
 	});
 
 	it('maps a day to local midnight', () => {

@@ -9,10 +9,8 @@ import MetricPage from './+page.svelte';
 const stored = new SvelteMap<'values', number[]>();
 
 const metric = {
-	provider: 'google_health',
 	sourceLabel: 'Google Health',
 	dataType: 'weight',
-	known: true,
 	category: 'body',
 	recordKind: 'sample',
 	aggregation: 'latest',
@@ -32,12 +30,9 @@ const metric = {
 
 function detailRecord(value: number) {
 	return {
-		provider: 'google_health',
 		dataType: 'weight',
 		category: 'body',
 		recordTimestamp: value,
-		startTime: null,
-		endTime: null,
 		localDate: '2026-08-20',
 		primaryValue: value,
 		primaryUnit: null,
@@ -45,9 +40,6 @@ function detailRecord(value: number) {
 		sourceApplication: null,
 		sourceDevice: null,
 		recordingMethod: null,
-		sourceFamily: null,
-		googleCreateTime: null,
-		googleUpdateTime: null,
 		payload: { kind: 'unavailable' }
 	};
 }

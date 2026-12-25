@@ -28,6 +28,4 @@ src/lib/paraglide
 project.inlang/cache/
 
 /backups/
-.superpowers/brainstorm/.last-token
-.superpowers/brainstorm/.last-port
-.superpowers/brainstorm/**/state/
+.superpowers/

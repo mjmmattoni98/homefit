@@ -26,10 +26,6 @@ type RecordIdentity =
 	| { kind: 'session'; start: string; end: string; subtype: string; sourceFamily?: string }
 	| { kind: 'reference'; nameOrCanonicalId: string; sourceFamily?: string };
 
-export interface NormalizeGooglePointOptions {
-	readonly sourceFamily?: string;
-}
-
 interface CivilDateTime {
 	readonly iso: string;
 	readonly localDate: string;
@@ -668,8 +664,7 @@ function coverageMetadata(
 
 export function normalizeGooglePoint(
 	definition: MetricDefinition,
-	raw: unknown,
-	options: NormalizeGooglePointOptions = {}
+	raw: unknown
 ): NormalizedHealthPoint {
 	if (!isPlainObject(raw)) throw new Error('Google Health data point must be a plain object');
 	const payload = raw[definition.payloadField];
@@ -677,15 +672,7 @@ export function normalizeGooglePoint(
 		throw new Error(`Google Health data point is missing plain-object ${definition.payloadField}`);
 	}
 
-	const sourceFamily =
-		options.sourceFamily === undefined
-			? definition.readMode === 'list'
-				? undefined
-				: ALL_SOURCES_FAMILY
-			: safeString(options.sourceFamily);
-	if (options.sourceFamily !== undefined && sourceFamily === undefined) {
-		throw new Error('Google Health source family must be a non-empty bounded string');
-	}
+	const sourceFamily = definition.readMode === 'list' ? undefined : ALL_SOURCES_FAMILY;
 
 	const payloadJson = canonicalJson(raw);
 	if (textEncoder.encode(payloadJson).byteLength > MAX_PAYLOAD_BYTES) {

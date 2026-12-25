@@ -39,7 +39,6 @@ const MAX_MESSAGE_CHARS = 4_000;
 export interface ChatSummary {
 	id: string;
 	title: string;
-	createdAt: Date;
 	updatedAt: Date;
 }
 
@@ -83,7 +82,6 @@ export async function listChats(db: Database, userId: string): Promise<ChatSumma
 		.select({
 			id: aiChat.id,
 			title: aiChat.title,
-			createdAt: aiChat.createdAt,
 			updatedAt: aiChat.updatedAt
 		})
 		.from(aiChat)
@@ -97,7 +95,6 @@ async function requireChat(db: Database, userId: string, chatId: string): Promis
 		.select({
 			id: aiChat.id,
 			title: aiChat.title,
-			createdAt: aiChat.createdAt,
 			updatedAt: aiChat.updatedAt
 		})
 		.from(aiChat)
@@ -113,8 +110,7 @@ export async function getChat(db: Database, userId: string, chatId: string): Pro
 		.select({
 			id: aiChatMessage.id,
 			role: aiChatMessage.role,
-			parts: aiChatMessage.parts,
-			createdAt: aiChatMessage.createdAt
+			parts: aiChatMessage.parts
 		})
 		.from(aiChatMessage)
 		.where(eq(aiChatMessage.chatId, chatId))

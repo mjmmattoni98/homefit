@@ -1,7 +1,6 @@
 import { createTokenKeyring, type TokenKeyring } from './crypto';
 
 export const OAUTH_CALLBACK_PATH = '/api/google-health/oauth/callback';
-export const WEBHOOK_PATH = '/api/google-health/webhook';
 
 export interface GoogleHealthConfig {
 	readonly clientId: string;

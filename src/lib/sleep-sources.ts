@@ -68,17 +68,12 @@ export interface SleepSourcesSummary {
 	asleepDeltaMin: number | null;
 	/** Mean absolute difference in minutes asleep across shared nights. */
 	asleepMeanAbsDiffMin: number | null;
-	/** Mean Sleep Cycle minus Google Health minutes in bed across shared nights. */
-	inBedDeltaMin: number | null;
-	/** Mean Sleep Cycle minus Google Health efficiency points across shared nights. */
-	efficiencyDeltaPts: number | null;
 	/** Mean Sleep Cycle minus Google Health bedtime offset in minutes (+ = Sleep Cycle later). */
 	bedtimeOffsetMin: number | null;
 	/** Mean Sleep Cycle minus Google Health wake-up offset in minutes (+ = Sleep Cycle later). */
 	wakeOffsetMin: number | null;
 	/** Mean Google Health stage breakdown across Google nights with stage data (in minutes). */
 	googleStages: {
-		nights: number;
 		deepMin: number;
 		lightMin: number;
 		remMin: number;
@@ -261,10 +256,6 @@ export function compareSleepSources(
 	const scAsleepShared = shared.map((p) => p.sleepCycleAsleepMin!);
 	const ghAsleepShared = shared.map((p) => p.googleAsleepMin!);
 	const asleepDeltas = shared.map((p) => p.sleepCycleAsleepMin! - p.googleAsleepMin!);
-	const inBedDeltas = shared.map((p) => p.sleepCycleInBedMin! - p.googleInBedMin!);
-	const effDeltas = shared
-		.filter((p) => p.sleepCycleEfficiency !== null && p.googleEfficiency !== null)
-		.map((p) => p.sleepCycleEfficiency! - p.googleEfficiency!);
 	const bedOffsets = shared.map((p) => {
 		const scStart =
 			p.sleepCycle!.wentToBed ?? p.sleepCycle!.wokeUp - p.sleepCycle!.timeInBedSeconds * 1000;
@@ -286,7 +277,6 @@ export function compareSleepSources(
 		withStages.length === 0
 			? null
 			: {
-					nights: withStages.length,
 					deepMin: (mean(withStages.map((g) => g.deepSeconds ?? 0)) ?? 0) / 60,
 					lightMin: (mean(withStages.map((g) => g.lightSeconds ?? 0)) ?? 0) / 60,
 					remMin: (mean(withStages.map((g) => g.remSeconds ?? 0)) ?? 0) / 60,
@@ -311,8 +301,6 @@ export function compareSleepSources(
 		meanGoogleAsleepMin: mean(ghAsleepShared),
 		asleepDeltaMin: mean(asleepDeltas),
 		asleepMeanAbsDiffMin: mean(asleepDeltas.map((d) => Math.abs(d))),
-		inBedDeltaMin: mean(inBedDeltas),
-		efficiencyDeltaPts: mean(effDeltas),
 		bedtimeOffsetMin: mean(bedOffsets),
 		wakeOffsetMin: mean(wakeOffsets),
 		googleStages

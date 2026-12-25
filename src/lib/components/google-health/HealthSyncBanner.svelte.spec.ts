@@ -32,6 +32,7 @@ function connection(status: string, lastSuccessfulSyncAt?: number): Record<strin
 	return {
 		status,
 		grantedScopes: [],
+		syncIssues: [],
 		backfillCompletedTypes: 3,
 		backfillTotalTypes: 7,
 		lastSuccessfulSyncAt

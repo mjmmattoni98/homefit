@@ -8,9 +8,6 @@
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import UserMenu from '#lib/components/UserMenu.svelte';
 	import Wordmark from '#lib/components/Wordmark.svelte';
-	import type { Snippet } from 'svelte';
-
-	let { leading }: { leading?: Snippet } = $props();
 
 	const user = $derived(page.data.user);
 </script>
@@ -20,12 +17,9 @@
 	<div
 		class="mx-auto flex min-h-(--bar-height) w-full max-w-(--container) flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 py-2 md:px-8"
 	>
-		<div class="flex items-center gap-2">
-			{@render leading?.()}
-			<a href={resolve('/')} class="flex items-center" aria-label={m.app_name()}>
-				<Wordmark />
-			</a>
-		</div>
+		<a href={resolve('/')} class="flex items-center" aria-label={m.app_name()}>
+			<Wordmark />
+		</a>
 		<nav class="ml-auto flex flex-wrap items-center justify-end gap-1">
 			<ThemeToggle />
 			<div class="sm:hidden"><LanguageMenu side="bottom" /></div>

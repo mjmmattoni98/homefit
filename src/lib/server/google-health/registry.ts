@@ -17,7 +17,7 @@ export const GOOGLE_HEALTH_READ_SCOPES: readonly string[] = Object.freeze(
 );
 
 export type MetricRecordKind = 'sample' | 'interval' | 'daily' | 'session' | 'reference';
-export type MetricReadMode = 'list' | 'reconcile' | 'rollUp' | 'dailyRollUp';
+export type MetricReadMode = 'list' | 'reconcile' | 'dailyRollUp';
 export type MetricAggregation = 'sum' | 'average' | 'latest' | 'duration';
 
 export interface MetricFilterStrategy {
@@ -78,7 +78,6 @@ export interface MetricDefinition {
 		physical?: MetricFilterStrategy;
 		civil?: MetricFilterStrategy;
 	}>;
-	readonly maxWindowDays?: number;
 }
 
 type ScopeSuffix = Exclude<(typeof READ_SCOPE_SUFFIXES)[number], 'location'>;
@@ -315,18 +314,6 @@ function getPrimaryValueStrategy(dataType: string): MetricPrimaryValueStrategy |
 	});
 }
 
-function getMaxWindowDays(readMode: MetricReadMode): number | undefined {
-	if (readMode === 'dailyRollUp') {
-		return 14;
-	}
-
-	if (readMode === 'rollUp') {
-		return 90;
-	}
-
-	return undefined;
-}
-
 function getFilterStrategies(
 	dataType: string,
 	recordKind: MetricRecordKind
@@ -385,7 +372,6 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = Object.freeze(
 			aggregation,
 			primaryUnit
 		]) => {
-			const maxWindowDays = getMaxWindowDays(readMode);
 			const primaryValueStrategy = getPrimaryValueStrategy(dataType);
 
 			return Object.freeze({
@@ -401,8 +387,7 @@ export const METRIC_DEFINITIONS: readonly MetricDefinition[] = Object.freeze(
 				identityStrategy: getIdentityStrategy(dataType),
 				filterStrategies: getFilterStrategies(dataType, recordKind),
 				payloadLifecycleTimestamps: dataType === 'exercise' || dataType === 'sleep',
-				...(primaryValueStrategy === undefined ? {} : { primaryValueStrategy }),
-				...(maxWindowDays === undefined ? {} : { maxWindowDays })
+				...(primaryValueStrategy === undefined ? {} : { primaryValueStrategy })
 			});
 		}
 	)

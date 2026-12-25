@@ -16,7 +16,7 @@
 	// page follows its progress.
 	const STATUS_POLL_INTERVAL_MS = 30_000;
 	const IMPORT_REFRESH_INTERVAL_MS = 15_000;
-	const ACTIVE_STATUSES = new Set<string>(['connecting', 'backfilling', 'delayed', 'deleting']);
+	const ACTIVE_STATUSES = new Set<string>(['backfilling', 'delayed', 'deleting']);
 
 	const connectionQuery = $derived(page.data.googleHealthEnabled ? getConnectionStatus() : null);
 
@@ -78,7 +78,7 @@
 		<a href={resolve('/dashboard/import')} class={ACTION}>{m.google_health_connect()}</a>
 	</div>
 {:else if connection !== undefined}
-	{#if connection.status === 'connecting' || connection.status === 'backfilling'}
+	{#if connection.status === 'backfilling'}
 		<div class={LINE} role="status">
 			<span class="font-medium">{m.google_health_importing_title()}</span>
 			<span class="text-ink-3">{m.google_health_importing_description()}</span>
@@ -97,7 +97,7 @@
 				/>
 			</span>
 		</div>
-	{:else if connection.status === 'delayed' || (connection.status === 'active' && (connection.syncIssues?.length ?? 0) > 0)}
+	{:else if connection.status === 'delayed' || (connection.status === 'active' && connection.syncIssues.length > 0)}
 		<div class={LINE} role="status">
 			<span class="font-medium">{m.google_health_delayed_title()}</span>
 			<span class="text-ink-3">{m.google_health_delayed_description()}</span>

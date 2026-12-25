@@ -133,34 +133,26 @@ describe('Google Health point normalization', () => {
 	});
 
 	it('keeps an unnamed sample key stable across measurement corrections', () => {
-		const first = normalizeGooglePoint(
-			metric('heart-rate'),
-			{
-				heartRate: {
-					sampleTime: {
-						physicalTime: '2026-08-14T10:00:00Z',
-						utcOffset: '7200s',
-						civilTime: civilDateTime(2026, 8, 14, 12)
-					},
-					beatsPerMinute: '61'
-				}
-			},
-			{ sourceFamily: 'users/me/dataSourceFamilies/google-wearables' }
-		);
-		const corrected = normalizeGooglePoint(
-			metric('heart-rate'),
-			{
-				heartRate: {
-					sampleTime: {
-						physicalTime: '2026-08-14T10:00:00Z',
-						utcOffset: '7200s',
-						civilTime: civilDateTime(2026, 8, 14, 12)
-					},
-					beatsPerMinute: '63'
-				}
-			},
-			{ sourceFamily: 'users/me/dataSourceFamilies/google-wearables' }
-		);
+		const first = normalizeGooglePoint(metric('heart-rate'), {
+			heartRate: {
+				sampleTime: {
+					physicalTime: '2026-08-14T10:00:00Z',
+					utcOffset: '7200s',
+					civilTime: civilDateTime(2026, 8, 14, 12)
+				},
+				beatsPerMinute: '61'
+			}
+		});
+		const corrected = normalizeGooglePoint(metric('heart-rate'), {
+			heartRate: {
+				sampleTime: {
+					physicalTime: '2026-08-14T10:00:00Z',
+					utcOffset: '7200s',
+					civilTime: civilDateTime(2026, 8, 14, 12)
+				},
+				beatsPerMinute: '63'
+			}
+		});
 
 		expect(first).toMatchObject({
 			recordTimestamp: Date.parse('2026-08-14T10:00:00Z'),
@@ -169,7 +161,7 @@ describe('Google Health point normalization', () => {
 			localDate: '2026-08-14',
 			primaryValue: 61,
 			primaryUnit: 'bpm',
-			sourceFamily: 'users/me/dataSourceFamilies/google-wearables'
+			sourceFamily: 'users/me/dataSourceFamilies/all-sources'
 		});
 		expect(corrected.recordKey).toBe(first.recordKey);
 		expect(corrected.payloadDigest).not.toBe(first.payloadDigest);
@@ -187,17 +179,11 @@ describe('Google Health point normalization', () => {
 				type: 'STAGES'
 			}
 		};
-		const first = normalizeGooglePoint(metric('sleep'), raw, {
-			sourceFamily: 'users/me/dataSourceFamilies/google-sources'
+		const first = normalizeGooglePoint(metric('sleep'), raw);
+		const corrected = normalizeGooglePoint(metric('sleep'), {
+			...raw,
+			sleep: { ...raw.sleep, score: 90 }
 		});
-		const corrected = normalizeGooglePoint(
-			metric('sleep'),
-			{
-				...raw,
-				sleep: { ...raw.sleep, score: 90 }
-			},
-			{ sourceFamily: 'users/me/dataSourceFamilies/google-wearables' }
-		);
 
 		expect(first.googleDataPointName).toBe(raw.dataPointName);
 		expect(corrected.recordKey).toBe(first.recordKey);
@@ -225,44 +211,6 @@ describe('Google Health point normalization', () => {
 		expect(first).toMatchObject({ localDate: '2026-01-10', primaryValue: 12.2 });
 		expect(second.recordKey).not.toBe(first.recordKey);
 		expect(night(10).recordKey).toBe(first.recordKey);
-	});
-
-	it('defaults reconcile identity to all-sources while keeping explicit families distinct', () => {
-		const raw = {
-			heartRate: {
-				sampleTime: { physicalTime: '2026-08-14T10:00:00Z' },
-				beatsPerMinute: 61
-			}
-		};
-		const allSources = normalizeGooglePoint(metric('heart-rate'), raw, {
-			sourceFamily: 'users/me/dataSourceFamilies/all-sources'
-		});
-		const wearable = normalizeGooglePoint(metric('heart-rate'), raw, {
-			sourceFamily: 'users/me/dataSourceFamilies/google-wearables'
-		});
-		const defaultFamily = normalizeGooglePoint(metric('heart-rate'), raw);
-		const named = {
-			name: 'users/me/dataTypes/heart-rate/dataPoints/fixed-1234',
-			...raw
-		};
-
-		expect(allSources.recordKey).not.toBe(wearable.recordKey);
-		expect(defaultFamily.recordKey).toBe(allSources.recordKey);
-		expect(defaultFamily.sourceFamily).toBe('users/me/dataSourceFamilies/all-sources');
-		expect(
-			normalizeGooglePoint(metric('heart-rate'), named, {
-				sourceFamily: 'users/me/dataSourceFamilies/all-sources'
-			}).recordKey
-		).toBe(
-			normalizeGooglePoint(metric('heart-rate'), named, {
-				sourceFamily: 'users/me/dataSourceFamilies/google-wearables'
-			}).recordKey
-		);
-		expect(
-			normalizeGooglePoint(metric('heart-rate'), named, {
-				sourceFamily: 'users/me/dataSourceFamilies/all-sources'
-			})
-		).toHaveProperty('sourceFamily', 'users/me/dataSourceFamilies/all-sources');
 	});
 
 	it('extracts safe list-source metadata without inventing a list source family', () => {

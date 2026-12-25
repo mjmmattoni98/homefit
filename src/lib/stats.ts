@@ -61,11 +61,6 @@ export function regularizedBeta(x: number, a: number, b: number): number {
 	throw new Error('Incomplete beta did not converge');
 }
 
-export function studentTCdf(t: number, df: number): number {
-	const tail = regularizedBeta(df / (df + t * t), df / 2, 0.5) / 2;
-	return t >= 0 ? 1 - tail : tail;
-}
-
 /** Welch's two-sided t-test. Constant equal samples have p=1; unequal constants p=0. */
 export function compareMeans(
 	a: readonly number[],

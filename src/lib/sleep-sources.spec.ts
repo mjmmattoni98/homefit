@@ -86,17 +86,15 @@ describe('compareSleepSources', () => {
 		expect(summary.googleOnlyNights).toBe(1);
 		expect(summary.points).toHaveLength(3);
 
-		// Sleep Cycle measured +30 min more asleep and +20 min more in bed on the shared night.
+		// Sleep Cycle measured 30 min more asleep on the shared night.
 		expect(summary.meanSleepCycleAsleepMin).toBe(440);
 		expect(summary.meanGoogleAsleepMin).toBe(410);
 		expect(summary.asleepDeltaMin).toBe(30);
 		expect(summary.asleepMeanAbsDiffMin).toBe(30);
-		expect(summary.inBedDeltaMin).toBe(20);
 		// Sleep Cycle went to bed 15 min earlier (-15) and woke 5 min later (+5).
 		expect(summary.bedtimeOffsetMin).toBe(-15);
 		expect(summary.wakeOffsetMin).toBe(5);
 		expect(summary.googleStages).toEqual({
-			nights: 1,
 			deepMin: 80,
 			lightMin: 240,
 			remMin: 90,

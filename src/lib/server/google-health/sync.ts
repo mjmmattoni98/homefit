@@ -25,7 +25,7 @@ import {
 	type CoveredRange,
 	type PointOwner
 } from './store';
-import { SYNCABLE_STATUSES, type NormalizedHealthPoint, type SyncTrigger } from './types';
+import { SYNCABLE_STATUSES, type NormalizedHealthPoint } from './types';
 
 const FIRST_ROLLUP_DATE = '2000-01-01';
 const RETRY_BASE_MS = 30_000;
@@ -754,9 +754,6 @@ async function processCursor(
 				await failCursor(deps.db, claim, 'scope_not_granted', true);
 				return 'stop';
 			}
-			if (definition.readMode === 'rollUp') {
-				throw new GoogleHealthError('unsupported_read_mode', null, false);
-			}
 			if (claim.cursor.activeEpoch === null) await startUnit(deps.db, claim);
 			const cursor = claim.cursor;
 
@@ -867,5 +864,3 @@ export async function syncConnection(deps: SyncDeps, connectionId: string): Prom
 	}
 	return true;
 }
-
-export type { SyncTrigger };

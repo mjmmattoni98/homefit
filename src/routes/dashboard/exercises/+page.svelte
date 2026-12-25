@@ -60,7 +60,7 @@
 
 	const progression = $derived(summarizeExerciseProgression(sessions, scaleWeights));
 
-	const primaryData = $derived(primarySeriesForMode(progression.annotated, mode, weightedMetric));
+	const primaryData = $derived(primarySeriesForMode(sessions, mode, weightedMetric));
 	const primaryUnit = $derived.by(() => {
 		if (mode === 'weighted') return 'kg';
 		if (mode === 'bodyweight') return 'reps';

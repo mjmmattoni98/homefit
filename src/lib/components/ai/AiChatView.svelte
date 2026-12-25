@@ -355,7 +355,7 @@
 			<AlertDialog.Description>{m.ai_chat_delete_description()}</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel>{m.goals_cancel()}</AlertDialog.Cancel>
+			<AlertDialog.Cancel>{m.cancel()}</AlertDialog.Cancel>
 			<AlertDialog.Action
 				variant="destructive"
 				onclick={() => {

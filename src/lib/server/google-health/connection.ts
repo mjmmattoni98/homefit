@@ -36,10 +36,8 @@ export interface ConnectionStatusView {
 	grantedScopes: string[];
 	backfillTotalTypes: number;
 	backfillCompletedTypes: number;
-	lastAttemptAt?: number;
 	lastSuccessfulSyncAt?: number;
 	lastErrorCode?: string;
-	lastErrorMessage?: string;
 	nextRetryAt?: number;
 	disconnectedAt?: number;
 	syncIssues: SyncIssue[];
@@ -158,11 +156,9 @@ export async function getConnectionStatus(
 			connection.backfillCompletedTypes -
 				syncIssues.filter((issue) => issue.mode === 'backfill' && issue.status === 'failed').length
 		),
-		lastAttemptAt: ms(connection.lastAttemptAt),
 		lastSuccessfulSyncAt: ms(connection.lastSuccessfulSyncAt),
 		lastErrorCode:
 			connection.lastErrorCode?.replace(/^(token_refresh|rate_limit)_/, '') ?? undefined,
-		lastErrorMessage: connection.lastErrorMessage ?? undefined,
 		nextRetryAt: sharedRetryAt ?? retryAt ?? ms(connection.nextRetryAt),
 		disconnectedAt: ms(connection.disconnectedAt),
 		syncIssues,

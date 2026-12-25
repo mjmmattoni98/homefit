@@ -1,5 +1,4 @@
 export const CONNECTION_STATUSES = [
-	'connecting',
 	'backfilling',
 	'active',
 	'delayed',
@@ -20,7 +19,7 @@ export const HEALTH_CATEGORIES = [
 export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
 export type HealthCategory = (typeof HEALTH_CATEGORIES)[number];
 export type SyncMode = 'backfill' | 'incremental';
-export type SyncTrigger = 'oauth' | 'webhook' | 'manual' | 'retry' | 'reconciliation';
+export type SyncTrigger = 'oauth' | 'webhook' | 'manual' | 'reconciliation';
 export type CursorStatus = 'queued' | 'running' | 'retry' | 'complete' | 'failed';
 export type SyncRunStatus = 'running' | 'succeeded' | 'failed';
 export type DeliveryStatus = 'queued' | 'complete' | 'rejected';
@@ -31,13 +30,6 @@ export const SYNCABLE_STATUSES: ReadonlySet<ConnectionStatus> = new Set([
 	'active',
 	'delayed'
 ]);
-
-export interface PageCounts {
-	fetched: number;
-	inserted: number;
-	updated: number;
-	skipped: number;
-}
 
 /** A Google data point after validation and normalization, ready to be stored. */
 export interface NormalizedHealthPoint {

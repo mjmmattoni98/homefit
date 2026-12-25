@@ -9,16 +9,6 @@ export interface RepMaxEntry {
 	exact: boolean;
 }
 
-export interface AnnotatedSession {
-	session: ExerciseSession;
-	isWeightPr: boolean;
-	isE1rmPr: boolean;
-	isVolumePr: boolean;
-	isRepsPr: boolean;
-	bodyweightKg: number | null;
-	relativeE1rm: number | null;
-}
-
 export interface ExerciseProgressionSummary {
 	sessions: number;
 	last?: ExerciseSession;
@@ -32,7 +22,6 @@ export interface ExerciseProgressionSummary {
 	bestRelativeE1rm?: { ratio: number; session: ExerciseSession; bodyweightKg: number };
 	prCount: number;
 	repMaxes: RepMaxEntry[];
-	annotated: AnnotatedSession[];
 }
 
 const DAY_MS = 86_400_000;
@@ -149,7 +138,7 @@ export function summarizeExerciseProgression(
 
 	const indexedWeights = indexScaleWeights(scaleWeights);
 
-	const annotated: AnnotatedSession[] = sessions.map((session, index) => {
+	for (const [index, session] of sessions.entries()) {
 		const isFirst = index === 0;
 		const isWeightPr = session.maxWeight > runningWeight && session.maxWeight > 0 && !isFirst;
 		const isE1rmPr = session.e1rm > runningE1rm && session.e1rm > 0 && !isFirst;
@@ -199,17 +188,7 @@ export function summarizeExerciseProgression(
 		}
 
 		if (isWeightPr || isE1rmPr || isVolumePr || isRepsPr) prCount += 1;
-
-		return {
-			session,
-			isWeightPr,
-			isE1rmPr,
-			isVolumePr,
-			isRepsPr,
-			bodyweightKg,
-			relativeE1rm
-		};
-	});
+	}
 
 	return {
 		sessions: sessions.length,
@@ -223,8 +202,7 @@ export function summarizeExerciseProgression(
 		longestDuration,
 		bestRelativeE1rm,
 		prCount,
-		repMaxes: buildRepMaxLedger(sessions),
-		annotated
+		repMaxes: buildRepMaxLedger(sessions)
 	};
 }
 
@@ -235,65 +213,36 @@ export function formatPaceMinPerKm(paceMin: number): string {
 	return `${mins}:${String(secs).padStart(2, '0')} /km`;
 }
 
-export function primarySeriesForMode(
-	annotated: readonly AnnotatedSession[],
+function primaryValue(
+	session: ExerciseSession,
 	mode: ExerciseMode,
 	weightedMetric: 'e1rm' | 'weight'
-): { date: Date; value: number; pr: boolean }[] {
-	if (mode === 'weighted') {
-		return annotated.flatMap((item) => {
-			const value = weightedMetric === 'e1rm' ? item.session.e1rm : item.session.maxWeight;
-			if (value <= 0) return [];
-			return [
-				{
-					date: new Date(item.session.startTime),
-					value: Number(value.toFixed(1)),
-					pr: weightedMetric === 'e1rm' ? item.isE1rmPr : item.isWeightPr
-				}
-			];
-		});
+): number {
+	switch (mode) {
+		case 'weighted':
+			return Number((weightedMetric === 'e1rm' ? session.e1rm : session.maxWeight).toFixed(1));
+		case 'bodyweight':
+			return session.maxReps;
+		case 'cardio':
+			return Number(
+				(session.distanceKm > 0 && session.durationSeconds > 0
+					? session.durationSeconds / 60 / session.distanceKm
+					: session.distanceKm
+				).toFixed(2)
+			);
+		case 'duration':
+			return Number((session.durationSeconds / 60).toFixed(1));
 	}
-	if (mode === 'bodyweight') {
-		return annotated.flatMap((item) =>
-			item.session.maxReps > 0
-				? [
-						{
-							date: new Date(item.session.startTime),
-							value: item.session.maxReps,
-							pr: item.isRepsPr
-						}
-					]
-				: []
-		);
-	}
-	if (mode === 'cardio') {
-		return annotated.flatMap((item) => {
-			if (item.session.distanceKm > 0 && item.session.durationSeconds > 0) {
-				const pace = item.session.durationSeconds / 60 / item.session.distanceKm;
-				return [
-					{ date: new Date(item.session.startTime), value: Number(pace.toFixed(2)), pr: false }
-				];
-			}
-			return item.session.distanceKm > 0
-				? [
-						{
-							date: new Date(item.session.startTime),
-							value: Number(item.session.distanceKm.toFixed(2)),
-							pr: false
-						}
-					]
-				: [];
-		});
-	}
-	return annotated.flatMap((item) =>
-		item.session.durationSeconds > 0
-			? [
-					{
-						date: new Date(item.session.startTime),
-						value: Number((item.session.durationSeconds / 60).toFixed(1)),
-						pr: false
-					}
-				]
-			: []
-	);
+}
+
+/** The figure that shows progress for the exercise's mode, for every session that has one. */
+export function primarySeriesForMode(
+	sessions: readonly ExerciseSession[],
+	mode: ExerciseMode,
+	weightedMetric: 'e1rm' | 'weight'
+): { date: Date; value: number }[] {
+	return sessions.flatMap((session) => {
+		const value = primaryValue(session, mode, weightedMetric);
+		return value > 0 ? [{ date: new Date(session.startTime), value }] : [];
+	});
 }

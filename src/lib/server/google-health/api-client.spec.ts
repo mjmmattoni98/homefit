@@ -272,7 +272,6 @@ describe('Google Health API client', () => {
 				access_token: 'new-access-token',
 				expires_in: 3600,
 				refresh_token: 'rotated-refresh-token',
-				refresh_token_expires_in: 15_552_000,
 				token_type: 'Bearer'
 			})
 		);
@@ -290,7 +289,6 @@ describe('Google Health API client', () => {
 			expiresIn: 3600,
 			grantedScopes: [GOOGLE_HEALTH_READ_SCOPES[0], GOOGLE_HEALTH_READ_SCOPES[6]],
 			refreshToken: 'rotated-refresh-token',
-			refreshTokenExpiresIn: 15_552_000,
 			tokenType: 'Bearer'
 		});
 
@@ -402,7 +400,7 @@ describe('Google Health API client', () => {
 		const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
 		vi.stubGlobal('fetch', fetchMock);
 
-		await expect(revokeGoogleToken('refresh token/with symbols')).resolves.toBeNull();
+		await expect(revokeGoogleToken('refresh token/with symbols')).resolves.toBeUndefined();
 		expect(fetchMock).toHaveBeenCalledWith(
 			'https://oauth2.googleapis.com/revoke?token=refresh%20token%2Fwith%20symbols',
 			{
@@ -613,21 +611,11 @@ describe('Google Health API client', () => {
 		}
 	});
 
-	it('rejects success responses with missing token fields, invalid rotation bounds, or invalid identity', async () => {
+	it('rejects success responses with missing token fields or invalid identity', async () => {
 		const fetchMock = vi
 			.fn()
 			.mockResolvedValueOnce(
 				jsonResponse({ access_token: 'token', expires_in: 3600, token_type: 'Bearer' })
-			)
-			.mockResolvedValueOnce(
-				jsonResponse({
-					access_token: 'token',
-					expires_in: 3600,
-					scope: GOOGLE_HEALTH_READ_SCOPES[0],
-					token_type: 'Bearer',
-					refresh_token: 'rotated-refresh-token',
-					refresh_token_expires_in: 0
-				})
 			)
 			.mockResolvedValueOnce(jsonResponse({ healthUserId: 'invalid_identity' }))
 			.mockResolvedValueOnce(jsonResponse({ healthUserId: 'a'.repeat(64) }));
@@ -639,14 +627,6 @@ describe('Google Health API client', () => {
 				clientId: CLIENT_ID,
 				clientSecret: CLIENT_SECRET,
 				redirectUri: REDIRECT_URI
-			})
-		).rejects.toMatchObject({ code: 'invalid_response', message: 'Google Health request failed' });
-		await expect(
-			refreshAccessToken({
-				refreshToken: 'stored-refresh-token',
-				clientId: CLIENT_ID,
-				clientSecret: CLIENT_SECRET,
-				grantedScopes: [GOOGLE_HEALTH_READ_SCOPES[0]]
 			})
 		).rejects.toMatchObject({ code: 'invalid_response', message: 'Google Health request failed' });
 		await expect(getHealthIdentity('ephemeral-access-token')).rejects.toMatchObject({

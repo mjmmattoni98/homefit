@@ -2,8 +2,6 @@ import * as v from 'valibot';
 import { parseDelimited, toLocalTimestamp, toNumber, toPercent } from './parse';
 import { sleepRecordSchema, type ParsedSleepRecord } from './sleep-schema';
 
-export type { ParsedSleepRecord } from './sleep-schema';
-
 export interface SleepCsvResult {
 	records: ParsedSleepRecord[];
 	/** CSV record numbers including the header, starting at 1. */

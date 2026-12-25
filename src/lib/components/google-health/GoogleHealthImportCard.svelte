@@ -24,7 +24,7 @@
 	const SUPPORTED_METRIC_TYPES = 40;
 	const POLL_INTERVAL_MS = 5_000;
 	const STATUS_POLL_INTERVAL_MS = 30_000;
-	const ACTIVE_STATUSES = new Set<string>(['connecting', 'backfilling', 'delayed', 'deleting']);
+	const ACTIVE_STATUSES = new Set<string>(['backfilling', 'delayed', 'deleting']);
 	type Props = { navigate?: (authorizationUrl: string) => void };
 
 	let { navigate = (authorizationUrl) => window.location.assign(authorizationUrl) }: Props =
@@ -159,7 +159,7 @@
 		{:else if connection !== undefined}
 			<div class="w-full">
 				<p class={cn('font-medium', connection.status === 'action_required' && 'text-error')}>
-					{#if connection.status === 'connecting' || connection.status === 'backfilling'}
+					{#if connection.status === 'backfilling'}
 						{m.google_health_status_importing()}
 					{:else if connection.status === 'active'}
 						{m.google_health_status_connected()}
@@ -174,16 +174,12 @@
 					{/if}
 				</p>
 
-				{#if connection.status === 'connecting' || connection.status === 'backfilling'}
+				{#if connection.status === 'backfilling'}
 					<p class="mt-1 text-sm text-ink-2">
-						{connection.status === 'connecting'
-							? m.google_health_connecting_title()
-							: m.google_health_importing_title()}
+						{m.google_health_importing_title()}
 					</p>
 					<p class="text-sm text-ink-3">
-						{connection.status === 'connecting'
-							? m.google_health_connecting_description()
-							: m.google_health_importing_description()}
+						{m.google_health_importing_description()}
 					</p>
 				{:else if connection.status === 'delayed'}
 					<p class="mt-1 text-sm text-ink-2">{m.google_health_delayed_title()}</p>
@@ -215,12 +211,12 @@
 						<p class="text-sm text-ink-3">{m.google_health_partial_access_description()}</p>
 					{/if}
 				{/if}
-				{#if connection.status === 'connecting' || connection.status === 'backfilling' || connection.status === 'delayed' || (connection.status === 'active' && (connection.syncIssues?.length ?? 0) > 0)}
+				{#if connection.status === 'backfilling' || connection.status === 'delayed' || (connection.status === 'active' && connection.syncIssues.length > 0)}
 					<div class="mt-4"><SyncDetails {connection} /></div>
 				{/if}
 			</div>
 
-			{#if connection.status !== 'deleting' && connection.status !== 'connecting' && connection.status !== 'backfilling'}
+			{#if connection.status !== 'deleting' && connection.status !== 'backfilling'}
 				<div class="flex w-full flex-wrap items-center gap-2">
 					{#if connection.status === 'active' || connection.status === 'delayed'}
 						<Button disabled={isPending} onclick={requestSync}>

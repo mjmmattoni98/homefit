@@ -25,14 +25,15 @@ const OVERVIEW_PRIORITY = new Map([
 	['weight', 3]
 ]);
 
-type SummaryRow = typeof healthDailySummary.$inferSelect;
+type SummaryRow = Omit<
+	typeof healthDailySummary.$inferSelect,
+	'userId' | 'connectionId' | 'category' | 'computedAt'
+>;
 type PointRow = typeof healthDataPoint.$inferSelect;
 
 export interface MetricMetadata {
-	provider: 'google_health';
 	sourceLabel: 'Google Health';
 	dataType: string;
-	known: boolean;
 	category: HealthCategory;
 	recordKind: MetricRecordKind | null;
 	aggregation: MetricAggregation | null;
@@ -60,9 +61,6 @@ export interface OverviewMetric extends CatalogMetric {
 }
 
 export interface Overview {
-	anchorDate: string | null;
-	fromDate: string | null;
-	toDate: string | null;
 	metrics: OverviewMetric[];
 	/** Newest activity metrics, for the health overview's recent list. */
 	recentActivity: CatalogMetric[];
@@ -75,12 +73,7 @@ type PayloadLeaf = { path: string[]; value: null | boolean | number | string };
 export type SafePayload = { kind: 'fields'; fields: PayloadLeaf[] } | { kind: 'unavailable' };
 
 export interface DetailRecord {
-	provider: 'google_health';
-	dataType: string;
-	category: HealthCategory;
 	recordTimestamp: number;
-	startTime: number | null;
-	endTime: number | null;
 	localDate: string;
 	primaryValue: number | null;
 	primaryUnit: string | null;
@@ -88,9 +81,6 @@ export interface DetailRecord {
 	sourceApplication: string | null;
 	sourceDevice: string | null;
 	recordingMethod: string | null;
-	sourceFamily: string | null;
-	googleCreateTime: number | null;
-	googleUpdateTime: number | null;
 	payload: SafePayload;
 }
 
@@ -108,10 +98,8 @@ export interface RecordsPage {
 export function metricMetadata(dataType: string): MetricMetadata {
 	const definition = getMetricDefinition(dataType);
 	return {
-		provider: 'google_health',
 		sourceLabel: 'Google Health',
 		dataType,
-		known: definition !== null,
 		category: definition?.category ?? 'other',
 		recordKind: definition?.recordKind ?? null,
 		aggregation: definition?.aggregation ?? null,
@@ -247,12 +235,7 @@ function safeSourceField(value: string | null): string | null {
 function detailRecord(point: PointRow): DetailRecord {
 	const metadata = metricMetadata(point.dataType);
 	return {
-		provider: 'google_health',
-		dataType: point.dataType,
-		category: metadata.category,
 		recordTimestamp: point.recordTimestamp.getTime(),
-		startTime: point.startTime?.getTime() ?? null,
-		endTime: point.endTime?.getTime() ?? null,
 		localDate: point.localDate,
 		primaryValue: point.primaryValue,
 		primaryUnit: metadata.primaryUnit ?? safeSourceField(point.primaryUnit),
@@ -260,9 +243,6 @@ function detailRecord(point: PointRow): DetailRecord {
 		sourceApplication: safeSourceField(point.sourceApplication),
 		sourceDevice: safeSourceField(point.sourceDevice),
 		recordingMethod: safeSourceField(point.recordingMethod),
-		sourceFamily: safeSourceField(point.sourceFamily),
-		googleCreateTime: point.googleCreateTime?.getTime() ?? null,
-		googleUpdateTime: point.googleUpdateTime?.getTime() ?? null,
 		payload: safePayload(point.payload)
 	};
 }
@@ -270,11 +250,8 @@ function detailRecord(point: PointRow): DetailRecord {
 const summaryCache = new WeakMap<object, Map<string, Promise<SummaryRow[]>>>();
 
 interface RawSummaryRow extends Record<string, unknown> {
-	user_id: string;
 	data_type: string;
 	local_date: string;
-	connection_id: string;
-	category: HealthCategory;
 	count: number | string;
 	latest_value: number | string | null;
 	latest_timestamp: Date | string | null;
@@ -283,7 +260,6 @@ interface RawSummaryRow extends Record<string, unknown> {
 	min: number | string | null;
 	max: number | string | null;
 	duration_seconds: number | string | null;
-	computed_at: Date | string;
 }
 
 function toOptionalNumber(value: number | string | null): number | null {
@@ -304,9 +280,8 @@ async function latestSummaries(db: Database, userId: string): Promise<SummaryRow
 		with recursive latest as (
 			(
 				select
-					user_id, data_type, local_date, connection_id, category, count,
-					latest_value, latest_timestamp, sum, average, min, max,
-					duration_seconds, computed_at
+					data_type, local_date, count, latest_value, latest_timestamp,
+					sum, average, min, max, duration_seconds
 				from ${healthDailySummary}
 				where user_id = ${userId}
 				order by data_type desc, local_date desc
@@ -317,9 +292,8 @@ async function latestSummaries(db: Database, userId: string): Promise<SummaryRow
 			from latest
 			cross join lateral (
 				select
-					s.user_id, s.data_type, s.local_date, s.connection_id, s.category, s.count,
-					s.latest_value, s.latest_timestamp, s.sum, s.average, s.min, s.max,
-					s.duration_seconds, s.computed_at
+					s.data_type, s.local_date, s.count, s.latest_value, s.latest_timestamp,
+					s.sum, s.average, s.min, s.max, s.duration_seconds
 				from ${healthDailySummary} s
 				where s.user_id = ${userId} and s.data_type < latest.data_type
 				order by s.data_type desc, s.local_date desc
@@ -327,9 +301,8 @@ async function latestSummaries(db: Database, userId: string): Promise<SummaryRow
 			) as next_row
 		)
 		select
-			user_id, data_type, local_date::text as local_date, connection_id, category, count,
-			latest_value, latest_timestamp, sum, average, min, max,
-			duration_seconds, computed_at
+			data_type, local_date::text as local_date, count, latest_value, latest_timestamp,
+			sum, average, min, max, duration_seconds
 		from latest
 		limit ${MAX_PUBLIC_METRIC_TYPES + 1}
 	`)) as { rows: RawSummaryRow[] };
@@ -337,11 +310,8 @@ async function latestSummaries(db: Database, userId: string): Promise<SummaryRow
 		throw new Error('Too many imported Google Health metric types');
 	}
 	return result.rows.toReversed().map((row) => ({
-		userId: row.user_id,
 		dataType: row.data_type,
 		localDate: row.local_date,
-		connectionId: row.connection_id,
-		category: row.category,
 		count: Number(row.count),
 		latestValue: toOptionalNumber(row.latest_value),
 		latestTimestamp: row.latest_timestamp === null ? null : toDate(row.latest_timestamp),
@@ -349,8 +319,7 @@ async function latestSummaries(db: Database, userId: string): Promise<SummaryRow
 		average: toOptionalNumber(row.average),
 		min: toOptionalNumber(row.min),
 		max: toOptionalNumber(row.max),
-		durationSeconds: toOptionalNumber(row.duration_seconds),
-		computedAt: toDate(row.computed_at)
+		durationSeconds: toOptionalNumber(row.duration_seconds)
 	}));
 }
 
@@ -441,13 +410,7 @@ export async function getOverview(db: Database, userId: string, days: number): P
 	}
 	const latest = await cachedLatestSummaries(db, userId);
 	if (latest.length === 0) {
-		return {
-			anchorDate: null,
-			fromDate: null,
-			toDate: null,
-			metrics: [],
-			recentActivity: []
-		};
+		return { metrics: [], recentActivity: [] };
 	}
 	const anchorDate = latest.reduce(
 		(newest, summary) => (summary.localDate > newest ? summary.localDate : newest),
@@ -474,13 +437,7 @@ export async function getOverview(db: Database, userId: string, days: number): P
 			)
 		}))
 	);
-	return {
-		anchorDate,
-		fromDate,
-		toDate: anchorDate,
-		metrics,
-		recentActivity: recentActivityFromSummaries(latest)
-	};
+	return { metrics, recentActivity: recentActivityFromSummaries(latest) };
 }
 
 async function summariesBetween(

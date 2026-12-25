@@ -37,6 +37,7 @@ function connection(status: string, completed = 40, total = 40): Record<string, 
 	return {
 		status,
 		grantedScopes: ['https://www.googleapis.com/auth/fitness.activity.read'],
+		syncIssues: [],
 		backfillCompletedTypes: completed,
 		backfillTotalTypes: total,
 		lastSuccessfulSyncAt: Date.UTC(2026, 7, 20, 12)
@@ -75,7 +76,6 @@ describe('GoogleHealthImportCard', () => {
 	});
 
 	it.each([
-		['connecting', 'Preparing your import'],
 		['delayed', 'Import temporarily delayed'],
 		['action_required', 'Google Health needs your attention'],
 		['disconnected', 'Imported data retained'],

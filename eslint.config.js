@@ -50,10 +50,5 @@ export default defineConfig(
 			// expression to look for them, which took most of the time spent in rules.
 			'svelte/require-store-reactive-access': 'off'
 		}
-	},
-	{
-		// Override or add rule settings here, such as:
-		// 'svelte/button-has-type': 'error'
-		rules: {}
 	}
 );

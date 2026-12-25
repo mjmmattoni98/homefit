@@ -7,8 +7,6 @@ import {
 } from './hevy-schema';
 import { parseDelimited, toLocalTimestamp, toNumber } from './parse';
 
-export type { ParsedSet, ParsedWorkout } from './hevy-schema';
-
 const MONTHS: Record<string, number> = {
 	ene: 0,
 	jan: 0,

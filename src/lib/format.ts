@@ -64,25 +64,6 @@ export function formatCompact(n: number): string {
 	return `${formatNumber(n / 1000, digits, digits)}k`;
 }
 
-/** Local calendar-day key used to match sleeps with workouts. */
-export function dayKey(ms: number): string {
-	const d = new Date(ms);
-	return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-}
-
-/**
- * Calendar-day key for the night a sleep belongs to. Nights starting between
- * midnight and 5 AM are attributed to the previous day, so an evening workout
- * still counts as the same "day" as the following night.
- */
-export function sleepNightKey(wentToBedMs: number): string {
-	const d = new Date(wentToBedMs);
-	if (d.getHours() < 5) {
-		d.setDate(d.getDate() - 1);
-	}
-	return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-}
-
 /**
  * Splits a formatted measurement such as "126,868 kg" into its number and its unit, so the unit
  * can be set apart. Values that are not one number followed by a unit ("1 h 30 min", "Recorded",

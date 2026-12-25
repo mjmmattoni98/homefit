@@ -131,7 +131,7 @@
 					<AlertDialog.Description>{m.goals_archive_desc()}</AlertDialog.Description>
 				</AlertDialog.Header>
 				<AlertDialog.Footer>
-					<AlertDialog.Cancel>{m.goals_cancel()}</AlertDialog.Cancel>
+					<AlertDialog.Cancel>{m.cancel()}</AlertDialog.Cancel>
 					<AlertDialog.Action onclick={onarchive}>{m.goals_archive()}</AlertDialog.Action>
 				</AlertDialog.Footer>
 			</AlertDialog.Content>

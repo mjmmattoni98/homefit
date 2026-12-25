@@ -53,19 +53,11 @@ services:
       POSTGRES_PORT: '5432'
       ORIGIN: http://127.0.0.1:3300
       BETTER_AUTH_SECRET: local-homefit-test-auth-secret-01
-      DISABLE_SIGNUP: 'false'
       SIGNUP_MODE: open
-      RUN_MIGRATIONS: 'true'
-      BACKGROUND_JOBS: 'true'
       GOOGLE_HEALTH_CLIENT_ID: ''
       GOOGLE_HEALTH_CLIENT_SECRET: ''
       GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY: ''
-      GOOGLE_HEALTH_TOKEN_ENCRYPTION_KEY_VERSION: v1
-      GOOGLE_HEALTH_TOKEN_PREVIOUS_KEYS: '{}'
-      GOOGLE_HEALTH_REDIRECT_URI: ''
-      GOOGLE_HEALTH_WEBHOOK_AUTHORIZATION: ''
       AI_GATEWAY_API_KEY: ''
-      HOMEFIT_AI_MODEL: anthropic/claude-sonnet-5.5
     ports:
       - '127.0.0.1:3300:3000'
 

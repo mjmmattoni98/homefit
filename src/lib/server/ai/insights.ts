@@ -49,22 +49,15 @@ export interface InsightContext {
 }
 
 export interface SavedInsight {
-	kind: AiInsightKind;
-	subject: string;
 	content: InsightContent;
-	fingerprint: string;
 	createdAt: Date;
-	locale: AiLocale;
-	model: string;
+	/** The data behind it has changed since it was written. */
 	stale: boolean;
 }
 
 export interface WeeklySummary {
 	subject: string;
 	content: InsightContent;
-	createdAt: Date;
-	locale: AiLocale;
-	model: string;
 }
 
 async function buildDigest(
@@ -115,30 +108,22 @@ export async function getInsight(
 	if (row === undefined) return null;
 	const digest = await buildDigest(db, userId, kind, subject, context);
 	return {
-		kind,
-		subject,
 		content: parseSavedContent(kind, row.content),
-		fingerprint: row.fingerprint,
 		createdAt: row.createdAt,
-		locale: row.locale as AiLocale,
-		model: row.model,
 		stale: fingerprint(digest.data) !== row.fingerprint
 	};
 }
 
 export async function listWeeklySummaries(db: Database, userId: string): Promise<WeeklySummary[]> {
 	const rows = await db
-		.select()
+		.select({ subject: aiInsight.subject, content: aiInsight.content })
 		.from(aiInsight)
 		.where(and(eq(aiInsight.userId, userId), eq(aiInsight.kind, 'weekly')))
 		.orderBy(desc(aiInsight.subject))
 		.limit(52);
 	return rows.map((row) => ({
 		subject: row.subject,
-		content: parseSavedContent('weekly', row.content),
-		createdAt: row.createdAt,
-		locale: row.locale as AiLocale,
-		model: row.model
+		content: parseSavedContent('weekly', row.content)
 	}));
 }
 
@@ -248,16 +233,7 @@ export async function generateInsight(
 				}
 			});
 		await recordAiLocale(db, userId, context.locale);
-		return {
-			kind,
-			subject,
-			content: parsed,
-			fingerprint: digestFingerprint,
-			createdAt: new Date(),
-			locale: context.locale,
-			model: ai.modelId,
-			stale: false
-		};
+		return { content: parsed, createdAt: new Date(), stale: false };
 	} catch (cause) {
 		if (consumed) await refundAiRequest(db, userId, context.day);
 		if (

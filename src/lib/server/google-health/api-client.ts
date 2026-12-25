@@ -17,7 +17,6 @@ const MAX_REQUEST_BODY_BYTES = 64 * 1024;
 const MAX_QUERY_ENTRIES = 32;
 const MAX_QUERY_VALUE_LENGTH = 4096;
 const MAX_ACCESS_TOKEN_LIFETIME_SECONDS = 24 * 60 * 60;
-const MAX_REFRESH_TOKEN_LIFETIME_SECONDS = 10 * 365 * 24 * 60 * 60;
 
 type JsonObject = Record<string, unknown>;
 
@@ -27,10 +26,7 @@ export interface GoogleTokenResult {
 	grantedScopes: string[];
 	tokenType: 'Bearer';
 	refreshToken?: string;
-	refreshTokenExpiresIn?: number;
 }
-
-export type GoogleAuthorizationTokenResult = GoogleTokenResult;
 
 export class GoogleHealthError extends Error {
 	readonly code: string;
@@ -353,7 +349,7 @@ function parseTokenResponse(
 	value: JsonObject,
 	status: number,
 	scopeFallback?: readonly string[]
-): GoogleAuthorizationTokenResult {
+): GoogleTokenResult {
 	const accessToken = requiredBoundedString(value.access_token);
 	if (accessToken === null || value.token_type !== 'Bearer') {
 		throw invalidResponse(status);
@@ -372,18 +368,13 @@ function parseTokenResponse(
 	if (value.refresh_token !== undefined && refreshToken === null) {
 		throw invalidResponse(status);
 	}
-	const refreshTokenExpiresIn =
-		value.refresh_token_expires_in === undefined
-			? null
-			: boundedLifetime(value.refresh_token_expires_in, MAX_REFRESH_TOKEN_LIFETIME_SECONDS, status);
 
 	return {
 		accessToken,
 		expiresIn,
 		grantedScopes,
 		tokenType: 'Bearer',
-		...(refreshToken === null ? {} : { refreshToken }),
-		...(refreshTokenExpiresIn === null ? {} : { refreshTokenExpiresIn })
+		...(refreshToken === null ? {} : { refreshToken })
 	};
 }
 
@@ -413,7 +404,7 @@ export async function exchangeAuthorizationCode(args: {
 	clientId: string;
 	clientSecret: string;
 	redirectUri: string;
-}): Promise<GoogleAuthorizationTokenResult> {
+}): Promise<GoogleTokenResult> {
 	assertCredential(args.code);
 	assertCredential(args.clientId);
 	assertCredential(args.clientSecret);
@@ -470,13 +461,12 @@ export async function getHealthIdentity(accessToken: string): Promise<{ healthUs
 	return { healthUserId };
 }
 
-export async function revokeGoogleToken(refreshToken: string): Promise<null> {
+export async function revokeGoogleToken(refreshToken: string): Promise<void> {
 	assertCredential(refreshToken);
 	await requestWithoutResponseBody(`${REVOKE_URL}?token=${encodeURIComponent(refreshToken)}`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/x-www-form-urlencoded' }
 	});
-	return null;
 }
 
 export interface FetchHealthPageArgs {

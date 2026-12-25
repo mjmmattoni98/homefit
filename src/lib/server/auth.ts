@@ -31,5 +31,3 @@ export const isSignupEnabled = (hasUser = false) =>
 	mode === 'first-user' && hasUser ? Promise.resolve(false) : signupEnabled(db, mode);
 export const registerUser = (input: Parameters<typeof auth.api.signUpEmail>[0]) =>
 	withSignupPolicy(db, mode, (tx) => createAuth({ ...settings, db: tx }).api.signUpEmail(input));
-
-export type SessionUser = typeof auth.$Infer.Session.user;

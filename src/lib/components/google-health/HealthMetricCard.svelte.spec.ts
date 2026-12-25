@@ -21,10 +21,8 @@ function summary(overrides: Partial<HealthSummary> = {}): HealthSummary {
 
 function metric(overrides: Partial<HealthMetric> = {}): HealthMetric {
 	return {
-		provider: 'google_health',
 		sourceLabel: 'Google Health',
 		dataType: 'weight',
-		known: true,
 		category: 'body',
 		recordKind: 'sample',
 		aggregation: 'latest',

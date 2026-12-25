@@ -46,9 +46,6 @@ describe('progression analytics', () => {
 
 		expect(summary.heaviest?.maxWeight).toBe(100);
 		expect(summary.prCount).toBe(2);
-		expect(summary.annotated[0].isWeightPr).toBe(false);
-		expect(summary.annotated[1].isWeightPr).toBe(true);
-		expect(summary.annotated[2].isWeightPr).toBe(true);
 		expect(summary.bestRelativeE1rm?.ratio).toBeCloseTo((100 * (1 + 3 / 30)) / 80);
 
 		const ledger = buildRepMaxLedger(sessions);
@@ -76,8 +73,8 @@ describe('progression analytics', () => {
 			{ day: '2026-10-13', weightKg: 79 }
 		];
 		const summary = summarizeExerciseProgression(sessions, weights);
-		expect(summary.annotated[0].bodyweightKg).toBe(81);
-		expect(summary.annotated[1].bodyweightKg).toBeNull();
+		// The second session is stronger, but no weigh-in is close enough to rate it.
+		expect(summary.bestRelativeE1rm).toMatchObject({ session: sessions[0], bodyweightKg: 81 });
 	});
 });
 

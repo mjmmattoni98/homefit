@@ -4,7 +4,6 @@ import {
 	compareMeans,
 	MIN_COMPARED_NIGHTS,
 	MIN_CORRELATION_DAYS,
-	mean,
 	pearsonCorrelation
 } from './stats';
 
@@ -21,8 +20,6 @@ export interface MetricPairPoint {
 export interface MetricComparison {
 	pairedDays: number;
 	correlation: number | null;
-	leftMean: number | null;
-	rightMean: number | null;
 	/** Mean of `right` when `left` is above vs below its median (`highLeftMean - lowLeftMean`). */
 	highVsLowDiff: number | null;
 	highVsLowClear: boolean;
@@ -113,8 +110,6 @@ export function compareHealthMetrics(
 	return {
 		pairedDays: pairs.length,
 		correlation: pearsonCorrelation(pairs, MIN_CORRELATION_DAYS),
-		leftMean: mean(leftValues),
-		rightMean: mean(rightValues),
 		highVsLowDiff,
 		highVsLowClear,
 		points

@@ -56,8 +56,6 @@ export interface GoogleSleepNight {
 	deepSeconds?: number;
 	lightSeconds?: number;
 	remSeconds?: number;
-	sourceApplication?: string;
-	sourceDevice?: string;
 }
 
 const MAX_LISTED_RECORDS = 10_000;
@@ -278,8 +276,6 @@ export async function listGoogleSleepNights(
 			startTime: healthDataPoint.startTime,
 			endTime: healthDataPoint.endTime,
 			primaryValue: healthDataPoint.primaryValue,
-			sourceApplication: healthDataPoint.sourceApplication,
-			sourceDevice: healthDataPoint.sourceDevice,
 			sleepInBedSeconds: healthDataPoint.sleepInBedSeconds,
 			sleepAwakeSeconds: healthDataPoint.sleepAwakeSeconds,
 			sleepDeepSeconds: healthDataPoint.sleepDeepSeconds,
@@ -332,9 +328,7 @@ export async function listGoogleSleepNights(
 				awakeSeconds: row.sleepAwakeSeconds ?? undefined,
 				deepSeconds: row.sleepDeepSeconds ?? undefined,
 				lightSeconds: row.sleepLightSeconds ?? undefined,
-				remSeconds: row.sleepRemSeconds ?? undefined,
-				sourceApplication: row.sourceApplication ?? undefined,
-				sourceDevice: row.sourceDevice ?? undefined
+				remSeconds: row.sleepRemSeconds ?? undefined
 			}
 		];
 	});

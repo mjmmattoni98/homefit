@@ -635,7 +635,6 @@ export interface WorkoutTimingBucket {
 	nights: number;
 	meanQuality: number | null;
 	meanLatencyMin: number | null;
-	meanMovements: number | null;
 }
 
 /**
@@ -671,25 +670,19 @@ export function workoutTimingImpact(
 		const latencies = list
 			.map((n) => n.asleepAfterSeconds)
 			.filter((v): v is number => v !== undefined && Number.isFinite(v));
-		const movements = list
-			.map((n) => n.movementsPerHour)
-			.filter((v): v is number => v !== undefined && Number.isFinite(v));
 		return {
 			band,
 			nights: list.length,
 			meanQuality: mean(list.map((n) => n.sleepQuality)),
-			meanLatencyMin: latencies.length === 0 ? null : (mean(latencies) ?? 0) / 60,
-			meanMovements: mean(movements)
+			meanLatencyMin: latencies.length === 0 ? null : (mean(latencies) ?? 0) / 60
 		};
 	});
 }
 
 export interface VitalsReadinessSummary {
 	latestHrvMs: number | null;
-	baselineHrvMs: number | null;
 	hrvDeltaMs: number | null;
 	latestRhrBpm: number | null;
-	baselineRhrBpm: number | null;
 	rhrDeltaBpm: number | null;
 	latestWeightKg: number | null;
 	weightChangeKg: number | null;
@@ -727,10 +720,8 @@ export function summarizeVitals(
 
 	return {
 		latestHrvMs,
-		baselineHrvMs,
 		hrvDeltaMs: latestHrvMs !== null && baselineHrvMs !== null ? latestHrvMs - baselineHrvMs : null,
 		latestRhrBpm,
-		baselineRhrBpm,
 		rhrDeltaBpm:
 			latestRhrBpm !== null && baselineRhrBpm !== null ? latestRhrBpm - baselineRhrBpm : null,
 		latestWeightKg,

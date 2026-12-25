@@ -27,21 +27,9 @@ export function weekStart(day: string): string {
 	return dayFromNumber(n - ((((n + 3) % 7) + 7) % 7));
 }
 
-/** Months since January of year 0, for counting months between dates. */
-export function monthNumber(day: string): number {
-	const [year, month] = parts(day);
-	return year * 12 + month - 1;
-}
-
 /** The first day of the month of `day`. */
 export function monthStart(day: string): string {
 	return `${day.slice(0, 7)}-01`;
-}
-
-/** The first day of the month before the one starting on `start`. */
-export function previousMonth(start: string): string {
-	const [year, month] = parts(start);
-	return month === 1 ? `${year - 1}-12-01` : `${year}-${String(month - 1).padStart(2, '0')}-01`;
 }
 
 /** Local midnight of `day`, for charts and formatting. */

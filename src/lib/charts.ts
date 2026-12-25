@@ -10,8 +10,6 @@ import { formatDate, formatDateLong, formatMonthAxis } from '#lib/format.js';
  */
 export const CHART_COLORS = {
 	quality: 'var(--color-sleep)',
-	asleep: 'var(--color-sleep)',
-	inBed: 'var(--color-sleep-dim)',
 	volume: 'var(--color-sun)',
 	weight: 'var(--color-sun)'
 } as const;
@@ -27,7 +25,7 @@ const MONTH_TICK_SPACING = 120;
  * Returns a TicksConfig function that keeps at most `max` labels on a
  * categorical (band) axis, so date labels never overlap.
  */
-export function sparseTicks(max = 6): (scale: { domain: () => unknown[] }) => unknown[] {
+export function sparseTicks(max: number): (scale: { domain: () => unknown[] }) => unknown[] {
 	return (scale) => {
 		const values = scale.domain();
 		const step = Math.max(1, Math.ceil(values.length / max));

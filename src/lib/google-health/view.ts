@@ -25,10 +25,8 @@ export interface HealthSummary {
 }
 
 export interface HealthMetric {
-	provider: 'google_health';
 	sourceLabel: 'Google Health';
 	dataType: string;
-	known: boolean;
 	category: HealthCategory;
 	recordKind: 'sample' | 'interval' | 'daily' | 'session' | 'reference' | null;
 	aggregation: HealthAggregation;

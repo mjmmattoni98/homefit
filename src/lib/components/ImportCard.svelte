@@ -15,8 +15,10 @@
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import { CSV_DELETE_CONFIRMATION } from '#lib/csv/confirmation.js';
-	import { parseSleepCsv, type ParsedSleepRecord } from '#lib/csv/sleep.js';
-	import { parseHevyCsv, type ParsedWorkout } from '#lib/csv/hevy.js';
+	import { parseSleepCsv } from '#lib/csv/sleep.js';
+	import type { ParsedSleepRecord } from '#lib/csv/sleep-schema.js';
+	import { parseHevyCsv } from '#lib/csv/hevy.js';
+	import type { ParsedWorkout } from '#lib/csv/hevy-schema.js';
 	import { cn } from '#lib/utils.js';
 	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
 	import CheckIcon from '@lucide/svelte/icons/check';

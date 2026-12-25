@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { compareMeans, falseDiscoveryRejections, regularizedBeta, studentTCdf } from './stats';
+import { compareMeans, falseDiscoveryRejections, regularizedBeta } from './stats';
 
 describe('Welch inference', () => {
 	it('matches analytic and published t reference values', () => {
-		expect(studentTCdf(1, 1)).toBeCloseTo(0.75, 12);
-		expect(studentTCdf(-1, 1)).toBeCloseTo(0.25, 12);
-		expect(studentTCdf(2.2281388519649385, 10)).toBeCloseTo(0.975, 10);
-		expect(studentTCdf(1.9839715184496334, 100)).toBeCloseTo(0.975, 10);
+		const twoSidedP = (t: number, df: number) => regularizedBeta(df / (df + t * t), df / 2, 0.5);
+		expect(twoSidedP(1, 1)).toBeCloseTo(0.5, 12);
+		expect(twoSidedP(2.2281388519649385, 10)).toBeCloseTo(0.05, 10);
+		expect(twoSidedP(1.9839715184496334, 100)).toBeCloseTo(0.05, 10);
 		expect(regularizedBeta(0.5, 2, 2)).toBeCloseTo(0.5, 12);
 		expect(regularizedBeta(0.2, 1, 1)).toBeCloseTo(0.2, 12);
 		expect(regularizedBeta(0, 2, 3)).toBe(0);

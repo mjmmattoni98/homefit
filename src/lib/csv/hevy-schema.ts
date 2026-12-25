@@ -48,4 +48,3 @@ export const workoutSchema = v.pipe(
 );
 
 export type ParsedWorkout = v.InferOutput<typeof workoutSchema>;
-export type ParsedSet = ParsedWorkout['sets'][number];

@@ -34,11 +34,9 @@ export interface WorkoutSummary {
 	endTime: number;
 	description?: string;
 	setsCount: number;
-	workingSets: number;
 	hardSets: number;
 	meanRpe?: number;
 	volume: number;
-	totalReps: number;
 	exerciseTitles: string[];
 }
 
@@ -59,12 +57,6 @@ export interface TrainingDay {
 	hardSets?: number;
 	meanRpe?: number;
 	latestEndTime?: number;
-}
-
-export interface RepMaxEntry {
-	reps: number;
-	weight: number;
-	startTime: number;
 }
 
 /** One workout's sets of a single exercise, summarized for progression charts. */
@@ -351,13 +343,11 @@ export async function listWorkouts(
 			endTime: recent.endTime,
 			description: recent.description,
 			setsCount: sql<number>`count(${workoutSet.id})::int`,
-			workingSets: sql<number>`count(${workoutSet.id}) filter (where ${WORKING_SET})::int`,
 			hardSets: sql<number>`count(${workoutSet.id}) filter (where ${HARD_SET})::int`,
 			meanRpe: sql<
 				number | null
 			>`avg(${workoutSet.rpe}) filter (where ${WORKING_SET} and ${workoutSet.rpe} is not null)::float8`,
 			volume: sql<number>`coalesce(sum(${workoutSet.weightKg} * ${workoutSet.reps}) filter (where ${WORKING_SET}), 0)::float8`,
-			totalReps: sql<number>`coalesce(sum(${workoutSet.reps}), 0)::float8`,
 			exerciseTitles: sql<
 				string[]
 			>`coalesce(array_agg(distinct ${workoutSet.exerciseTitle}) filter (where ${workoutSet.id} is not null), '{}')`
@@ -373,11 +363,9 @@ export async function listWorkouts(
 		endTime: row.endTime.getTime(),
 		description: row.description ?? undefined,
 		setsCount: row.setsCount,
-		workingSets: row.workingSets,
 		hardSets: row.hardSets,
 		meanRpe: row.meanRpe ?? undefined,
 		volume: row.volume,
-		totalReps: row.totalReps,
 		exerciseTitles: row.exerciseTitles
 	}));
 }
@@ -639,8 +627,7 @@ export async function getWorkoutDetail(
 			reps: set.reps ?? undefined,
 			distanceKm: set.distanceKm ?? undefined,
 			durationSeconds: set.durationSeconds ?? undefined,
-			rpe: set.rpe ?? undefined,
-			supersetId: set.supersetId ?? undefined
+			rpe: set.rpe ?? undefined
 		});
 	}
 	return {

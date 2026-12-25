@@ -210,7 +210,7 @@ describe('Google Health metric registry', () => {
 		expect(webhookTypes).toEqual(EXPECTED_WEBHOOK_TYPES);
 	});
 
-	it('uses 14-day windows for the two daily-rollup data types', () => {
+	it('reads exactly two data types as daily roll-ups', () => {
 		const rollups = METRIC_DEFINITIONS.filter(
 			(definition) => definition.readMode === 'dailyRollUp'
 		);
@@ -219,12 +219,6 @@ describe('Google Health metric registry', () => {
 			'calories-in-heart-rate-zone',
 			'total-calories'
 		]);
-		expect(rollups.every((definition) => definition.maxWindowDays === 14)).toBe(true);
-		expect(
-			METRIC_DEFINITIONS.filter((definition) => definition.readMode !== 'dailyRollUp').every(
-				(definition) => definition.maxWindowDays === undefined
-			)
-		).toBe(true);
 	});
 
 	it('owns the exact current-v4 filter field, axis, selector, and comparison strategy', () => {

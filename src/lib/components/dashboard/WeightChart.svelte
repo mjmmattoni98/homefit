@@ -8,17 +8,9 @@
 		data,
 		unit = 'kg'
 	}: {
-		data: { date: Date; weight?: number; value?: number; pr?: boolean }[];
+		data: { date: Date; value: number }[];
 		unit?: string;
 	} = $props();
-
-	const normalized = $derived(
-		data.map((point) => ({
-			date: point.date,
-			value: point.value ?? point.weight ?? 0,
-			pr: point.pr ?? false
-		}))
-	);
 
 	const config = $derived({
 		value: { label: unit, color: CHART_COLORS.weight }
@@ -34,7 +26,7 @@
 	     marks each session, including ones far apart from the rest; a ring of the day ground keeps
 	     neighbours apart. -->
 	<LineChart
-		data={normalized}
+		{data}
 		x="date"
 		yBaseline={undefined}
 		yNice={3}
@@ -49,7 +41,7 @@
 			}
 		]}
 		props={{
-			xAxis: { tickLength: 8, ...timeAxis(normalized) },
+			xAxis: { tickLength: 8, ...timeAxis(data) },
 			yAxis: { ticks: 3, tickLength: 8 },
 			grid: { yTicks: 3 }
 		}}

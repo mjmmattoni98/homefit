@@ -26,10 +26,8 @@ const baseSummary: HealthSummary = {
 };
 
 const baseMetric: HealthMetric = {
-	provider: 'google_health',
 	sourceLabel: 'Google Health',
 	dataType: 'weight',
-	known: true,
 	category: 'body',
 	recordKind: 'sample',
 	aggregation: 'latest',

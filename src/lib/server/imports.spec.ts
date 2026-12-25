@@ -198,9 +198,7 @@ describe('sleep imports', () => {
 				awakeSeconds: 50 * 60,
 				deepSeconds: 85 * 60,
 				lightSeconds: 245 * 60,
-				remSeconds: 100 * 60,
-				sourceApplication: 'Pixel Watch',
-				sourceDevice: undefined
+				remSeconds: 100 * 60
 			}
 		]);
 	});
@@ -279,10 +277,8 @@ describe('workout imports', () => {
 			title: 'Push',
 			startTime: pushDay.startTime,
 			setsCount: 3,
-			workingSets: 3,
 			hardSets: 0,
-			volume: 60 * 8 + 65 * 6,
-			totalReps: 34
+			volume: 60 * 8 + 65 * 6
 		});
 		expect(summary.exerciseTitles.sort()).toEqual(['Bench Press', 'Push Up']);
 	});

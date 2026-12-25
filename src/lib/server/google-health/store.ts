@@ -33,10 +33,10 @@ export type CoveredRange =
 	| { kind: 'physical'; startKey: string; endKeyExclusive: string }
 	| { kind: 'civil'; startDate: string; endDateExclusive: string };
 
-function chunks<T>(items: readonly T[], size = WRITE_CHUNK_SIZE): T[][] {
+function chunks<T>(items: readonly T[]): T[][] {
 	const result: T[][] = [];
-	for (let index = 0; index < items.length; index += size) {
-		result.push(items.slice(index, index + size));
+	for (let index = 0; index < items.length; index += WRITE_CHUNK_SIZE) {
+		result.push(items.slice(index, index + WRITE_CHUNK_SIZE));
 	}
 	return result;
 }

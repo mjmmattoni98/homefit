@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ChartCursor } from '#lib/chart-cursor.svelte.js';
 	import Measure from '#lib/components/Measure.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { dayToDate } from '#lib/days.js';
@@ -12,6 +13,7 @@
 	} from '#lib/google-health/view.js';
 	import { compareHealthMetrics } from '#lib/health-correlation.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import SliderChart from '#lib/components/dashboard/SliderChart.svelte';
 
 	type MetricWithTrend = HealthMetric & { trend: HealthSummary[] };
 
@@ -30,9 +32,6 @@
 	let leftKey = $state<string | null>(null);
 	let rightKey = $state<string | null>(null);
 	let lagDays = $state<0 | 1>(0);
-	let width = $state(0);
-	let active = $state<number | null>(null);
-	let chosenByKeyboard = false;
 
 	const leftMetric = $derived.by(() => {
 		if (leftKey) {
@@ -68,10 +67,16 @@
 	const BOTTOM_INSET = 10;
 	const READOUT_WIDTH = 228;
 
-	const innerWidth = $derived(Math.max(0, width - LEFT - RIGHT));
+	const cursor = new ChartCursor(() => points, {
+		left: LEFT,
+		right: RIGHT,
+		readoutWidth: READOUT_WIDTH
+	});
+	const { x } = cursor;
+	const width = $derived(cursor.width);
+	const step = $derived(cursor.step);
+	const active = $derived(cursor.active);
 	const plotHeight = CHART_HEIGHT - TOP - BOTTOM_INSET;
-	const step = $derived(points.length === 0 ? 0 : innerWidth / points.length);
-	const x = (index: number) => LEFT + (index + 0.5) * step;
 	const y = (norm: number) => TOP + plotHeight * (1 - Math.min(1, Math.max(0, norm)));
 
 	const leftPath = $derived(
@@ -91,21 +96,6 @@
 			.join(' ')
 	);
 
-	const xTicks = $derived.by(() => {
-		const count = Math.max(2, Math.floor(innerWidth / 96));
-		const stride = Math.max(1, Math.ceil(points.length / count));
-		return points.flatMap((point, index) => (index % stride === 0 ? [{ point, index }] : []));
-	});
-
-	const activePoint = $derived(active === null ? null : points[active]);
-	const readoutLeft = $derived.by(() => {
-		if (active === null) return 0;
-		const right = x(active) + step / 2 + 10;
-		return right + READOUT_WIDTH <= width
-			? right
-			: Math.max(0, x(active) - step / 2 - 10 - READOUT_WIDTH);
-	});
-
 	function formatDisplay(metric: HealthMetric, val: number | null): string {
 		if (val === null) return m.chart_not_tracked();
 		if (metric.aggregation === 'duration') return `${formatNumber(val, 1)} h`;
@@ -119,22 +109,9 @@
 		return unit ? `${formatSigned(diff, digits)} ${unit}` : formatSigned(diff, digits);
 	}
 
-	function pick(clientX: number, target: SVGSVGElement): void {
-		if (points.length === 0) return;
-		const offset = clientX - target.getBoundingClientRect().left - LEFT;
-		active = Math.min(points.length - 1, Math.max(0, Math.floor(offset / step)));
-		chosenByKeyboard = false;
-	}
-
-	// Browsers also send pointerleave when the page moves under a mouse that is not moving.
-	// That must not clear the day a keyboard user is reading.
-	function onpointerleave(): void {
-		if (!chosenByKeyboard) active = null;
-	}
-
 	// What a screen reader announces for the inspected day.
 	const valueText = $derived.by(() => {
-		const point = points[active ?? points.length - 1];
+		const point = cursor.announcedPoint;
 		if (point === undefined || !leftMetric || !rightMetric) return '';
 		const date = formatDate(dayToDate(point.date).getTime(), {
 			weekday: 'short',
@@ -143,23 +120,6 @@
 		});
 		return `${date}: ${metricLabel(leftMetric.dataType)} ${formatDisplay(leftMetric, point.left)}, ${metricLabel(rightMetric.dataType)} ${formatDisplay(rightMetric, point.right)}`;
 	});
-
-	function onkeydown(event: KeyboardEvent): void {
-		const last = points.length - 1;
-		if (last < 0) return;
-		const current = active ?? last;
-		const targets: Partial<Record<string, number>> = {
-			ArrowLeft: current - 1,
-			ArrowRight: current + 1,
-			Home: 0,
-			End: last
-		};
-		const next = targets[event.key];
-		if (next === undefined) return;
-		event.preventDefault();
-		active = Math.min(last, Math.max(0, next));
-		chosenByKeyboard = true;
-	}
 </script>
 
 {#if numericMetrics.length >= 2 && leftMetric && rightMetric && comparison}
@@ -280,114 +240,80 @@
 						{metricLabel(rightMetric.dataType)}
 					</li>
 				</ul>
-
-				<!-- A slider over the days, like the other charts, so the keyboard can inspect them. -->
-				<div
-					class="relative focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
-					bind:clientWidth={width}
-					role="slider"
-					aria-label={m.health_compare_chart_label({
+				<SliderChart
+					{cursor}
+					label={m.health_compare_chart_label({
 						first: metricLabel(leftMetric.dataType),
 						second: metricLabel(rightMetric.dataType)
 					})}
-					aria-valuemin={0}
-					aria-valuemax={Math.max(0, points.length - 1)}
-					aria-valuenow={active ?? points.length - 1}
-					aria-valuetext={valueText}
-					tabindex="0"
-					{onkeydown}
-					onfocus={() => (active ??= points.length - 1)}
-					onblur={() => (active = null)}
+					{valueText}
+					height={HEIGHT}
 				>
-					<svg
-						width={width || undefined}
-						height={HEIGHT}
-						class="block w-full touch-pan-y select-none"
-						aria-hidden="true"
-						onpointermove={(event) => pick(event.clientX, event.currentTarget)}
-						onpointerdown={(event) => pick(event.clientX, event.currentTarget)}
-						{onpointerleave}
-					>
-						{#if width > 0}
-							{#each [0, 0.5, 1] as level (level)}
-								<line
-									x1={LEFT}
-									x2={width - RIGHT}
-									y1={y(level)}
-									y2={y(level)}
-									class="stroke-rule"
-								/>
-							{/each}
+					{#each [0, 0.5, 1] as level (level)}
+						<line x1={LEFT} x2={width - RIGHT} y1={y(level)} y2={y(level)} class="stroke-rule" />
+					{/each}
 
-							{#if active !== null}
-								<rect
-									x={x(active) - step / 2}
-									y={TOP}
-									width={step}
-									height={plotHeight}
-									class="fill-ink/5"
-								/>
-							{/if}
+					{#if active !== null}
+						<rect
+							x={x(active) - step / 2}
+							y={TOP}
+							width={step}
+							height={plotHeight}
+							class="fill-ink/5"
+						/>
+					{/if}
 
-							{#if leftPath}
-								<path
-									d={leftPath}
-									fill="none"
-									class="stroke-sun"
-									stroke-width="2"
-									stroke-linejoin="round"
-									stroke-linecap="round"
-								/>
-							{/if}
-							{#if rightPath}
-								<path
-									d={rightPath}
-									fill="none"
-									class="stroke-ink-2"
-									stroke-width="2"
-									stroke-linejoin="round"
-									stroke-linecap="round"
-								/>
-							{/if}
+					{#if leftPath}
+						<path
+							d={leftPath}
+							fill="none"
+							class="stroke-sun"
+							stroke-width="2"
+							stroke-linejoin="round"
+							stroke-linecap="round"
+						/>
+					{/if}
+					{#if rightPath}
+						<path
+							d={rightPath}
+							fill="none"
+							class="stroke-ink-2"
+							stroke-width="2"
+							stroke-linejoin="round"
+							stroke-linecap="round"
+						/>
+					{/if}
 
-							{#each points as point, index (point.date)}
-								{#if point.leftNorm !== null}
-									<circle
-										cx={x(index)}
-										cy={y(point.leftNorm)}
-										r={active === index ? 4 : 2.5}
-										class="fill-sun stroke-day"
-										stroke-width="1"
-									/>
-								{/if}
-								{#if point.rightNorm !== null}
-									<circle
-										cx={x(index)}
-										cy={y(point.rightNorm)}
-										r={active === index ? 4 : 2.5}
-										class="fill-ink-2 stroke-day"
-										stroke-width="1"
-									/>
-								{/if}
-							{/each}
-
-							{#each xTicks as tick (tick.point.date)}
-								<text
-									x={x(tick.index)}
-									y={HEIGHT - 8}
-									text-anchor="middle"
-									class="fill-ink-3 text-xs"
-								>
-									{formatDate(dayToDate(tick.point.date).getTime())}
-								</text>
-							{/each}
+					{#each points as point, index (point.date)}
+						{#if point.leftNorm !== null}
+							<circle
+								cx={x(index)}
+								cy={y(point.leftNorm)}
+								r={active === index ? 4 : 2.5}
+								class="fill-sun stroke-day"
+								stroke-width="1"
+							/>
 						{/if}
-					</svg>
+						{#if point.rightNorm !== null}
+							<circle
+								cx={x(index)}
+								cy={y(point.rightNorm)}
+								r={active === index ? 4 : 2.5}
+								class="fill-ink-2 stroke-day"
+								stroke-width="1"
+							/>
+						{/if}
+					{/each}
 
-					{#if activePoint !== null}
+					{#each cursor.xTicks as tick (tick.point.date)}
+						<text x={x(tick.index)} y={HEIGHT - 8} text-anchor="middle" class="fill-ink-3 text-xs">
+							{formatDate(dayToDate(tick.point.date).getTime())}
+						</text>
+					{/each}
+					{#snippet readout(activePoint)}
 						<div
 							class="pointer-events-none absolute top-3 z-10 w-[228px] border border-rule bg-day px-3 py-2.5 text-xs text-ink shadow-lift"
-							style:left="{readoutLeft}px"
+							style:left="{cursor.readoutLeft}px"
 						>
 							<p class="font-medium">
 								{formatDate(dayToDate(activePoint.date).getTime(), {
@@ -417,8 +343,8 @@
 								</div>
 							</dl>
 						</div>
-					{/if}
-				</div>
+					{/snippet}
+				</SliderChart>
 			</div>
 		{/if}
 	</section>

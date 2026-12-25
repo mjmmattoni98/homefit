@@ -64,4 +64,26 @@ describe('HealthCompareSection', () => {
 		await userEvent.keyboard('{ArrowRight}');
 		await expect.element(chart).toHaveAttribute('aria-valuenow', '2');
 	});
+
+	it('shows the day under the mouse until the mouse leaves', async () => {
+		render(HealthCompareSection, {
+			metrics: [
+				metric('steps', 'steps', [4000, 5000, 6000, 7000]),
+				metric('total-calories', 'kcal', [2100, 2200, 2300, 2400])
+			]
+		});
+		const chart = page.getByRole('slider');
+		await expect.poll(() => chart.element().querySelectorAll('circle').length).toBe(8);
+		const svg = chart.element().querySelector('svg')!;
+		const { left, width } = svg.getBoundingClientRect();
+		svg.dispatchEvent(
+			new PointerEvent('pointermove', { clientX: left + width * 0.4, bubbles: true })
+		);
+		await expect.element(chart).toHaveAttribute('aria-valuenow', '1');
+		await expect.element(page.getByText('5,000 steps')).toBeVisible();
+
+		svg.dispatchEvent(new PointerEvent('pointerleave'));
+		await expect.element(chart).toHaveAttribute('aria-valuenow', '3');
+		await expect.element(page.getByText('5,000 steps')).not.toBeInTheDocument();
+	});
 });

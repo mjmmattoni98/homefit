@@ -105,6 +105,20 @@ export function formatEveningMinute(offsetMinutes: number): string {
 	return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
 }
 
+/**
+ * Axis for bedtimes and wake times as `eveningOffsetMinutes`: whole hours covering at least 22:00
+ * to 09:00, with a tick every three hours, or every four when it covers more than twelve.
+ */
+export function eveningAxis(bedMinutes: readonly number[], wakeMinutes: readonly number[]) {
+	const hour = (time: number) => (time - ROLLOVER_HOUR) * 60;
+	const min = Math.floor(Math.min(hour(22), ...bedMinutes) / 60) * 60;
+	const max = Math.max(min + 360, Math.ceil(Math.max(hour(24 + 9), ...wakeMinutes) / 60) * 60);
+	const interval = max - min > 12 * 60 ? 240 : 180;
+	const ticks: number[] = [];
+	for (let minute = min; minute <= max; minute += interval) ticks.push(minute);
+	return { min, max, ticks };
+}
+
 function overlapSeconds(startA: number, endA: number, startB: number, endB: number): number {
 	return Math.max(0, Math.min(endA, endB) - Math.max(startA, startB)) / 1000;
 }

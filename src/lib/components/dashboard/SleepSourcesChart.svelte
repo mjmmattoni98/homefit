@@ -1,16 +1,19 @@
 <script lang="ts">
+	import { ChartCursor } from '#lib/chart-cursor.svelte.js';
 	import Measure from '#lib/components/Measure.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { dayToDate } from '#lib/days.js';
 	import { formatDate, formatHours, formatNumber, formatSigned } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import {
+		eveningAxis,
 		formatEveningMinute,
 		type PairedSleepNight,
 		type SleepSourceMetric,
 		type SleepSourcesSummary
 	} from '#lib/sleep-sources.js';
 	import { cn } from '#lib/utils.js';
+	import SliderChart from './SliderChart.svelte';
 
 	let {
 		comparison,
@@ -36,9 +39,6 @@
 	];
 
 	let metric = $state<SleepSourceMetric>('asleep');
-	let width = $state(0);
-	let active = $state<number | null>(null);
-	let chosenByKeyboard = false;
 
 	const points = $derived(comparison.points);
 	const availability = $derived(comparison.availability);
@@ -50,10 +50,16 @@
 	const TOP = 14;
 	const READOUT_WIDTH = 224;
 
-	const innerWidth = $derived(Math.max(0, width - LEFT - RIGHT));
+	const cursor = new ChartCursor(() => points, {
+		left: LEFT,
+		right: RIGHT,
+		readoutWidth: READOUT_WIDTH
+	});
+	const { x } = cursor;
+	const width = $derived(cursor.width);
+	const step = $derived(cursor.step);
+	const active = $derived(cursor.active);
 	const innerHeight = CHART_HEIGHT - TOP;
-	const step = $derived(points.length === 0 ? 0 : innerWidth / points.length);
-	const x = (index: number) => LEFT + (index + 0.5) * step;
 	const pairHalf = $derived(Math.max(1, Math.min(7, step * 0.24)));
 	const barW = $derived(Math.max(1.5, Math.min(10, step * 0.28)));
 
@@ -71,21 +77,16 @@
 	});
 
 	// Timing scale (evening offset minutes from 18:00, e.g. 21:00 = 180 .. 11:00 = 1020)
-	const timingBounds = $derived.by(() => {
-		let min = 22 * 60 - 18 * 60; // 22:00 (240)
-		let max = (24 + 9 - 18) * 60; // 09:00 (900)
-		for (const p of points) {
-			for (const bed of [p.sleepCycleBedMinute, p.googleBedMinute]) {
-				if (bed !== null) min = Math.min(min, bed);
-			}
-			for (const wake of [p.sleepCycleWakeMinute, p.googleWakeMinute]) {
-				if (wake !== null) max = Math.max(max, wake);
-			}
-		}
-		const floorHour = Math.floor(min / 60) * 60;
-		const ceilHour = Math.ceil(max / 60) * 60;
-		return { min: floorHour, max: Math.max(floorHour + 360, ceilHour) };
-	});
+	const timingAxis = $derived(
+		eveningAxis(
+			points
+				.flatMap((p) => [p.sleepCycleBedMinute, p.googleBedMinute])
+				.filter((time) => time !== null),
+			points
+				.flatMap((p) => [p.sleepCycleWakeMinute, p.googleWakeMinute])
+				.filter((time) => time !== null)
+		)
+	);
 
 	const yMinutes = (mins: number) =>
 		TOP + innerHeight * (1 - Math.min(1, Math.max(0, mins / (maxHours * 60))));
@@ -94,44 +95,23 @@
 	const yTiming = (offsetMin: number) =>
 		TOP +
 		innerHeight *
-			Math.min(
-				1,
-				Math.max(0, (offsetMin - timingBounds.min) / (timingBounds.max - timingBounds.min))
-			);
+			Math.min(1, Math.max(0, (offsetMin - timingAxis.min) / (timingAxis.max - timingAxis.min)));
 
 	const yTicks = $derived.by(() => {
 		if (metric === 'efficiency') {
 			return [50, 75, 100].map((v) => ({ y: yPercent(v), label: `${v}%` }));
 		}
 		if (metric === 'timing') {
-			const spanHours = (timingBounds.max - timingBounds.min) / 60;
-			const hourStep = spanHours > 12 ? 4 : 3;
-			const ticks: { y: number; label: string }[] = [];
-			for (let mOff = timingBounds.min; mOff <= timingBounds.max; mOff += hourStep * 60) {
-				ticks.push({ y: yTiming(mOff), label: formatEveningMinute(mOff) });
-			}
-			return ticks;
+			return timingAxis.ticks.map((minute) => ({
+				y: yTiming(minute),
+				label: formatEveningMinute(minute)
+			}));
 		}
 		const half = maxHours / 2;
 		return [0, half, maxHours].map((h) => ({
 			y: yMinutes(h * 60),
 			label: h === 0 ? '0' : `${h}h`
 		}));
-	});
-
-	const xTicks = $derived.by(() => {
-		const count = Math.max(2, Math.floor(innerWidth / 96));
-		const stride = Math.max(1, Math.ceil(points.length / count));
-		return points.flatMap((point, index) => (index % stride === 0 ? [{ point, index }] : []));
-	});
-
-	const activePoint = $derived(active === null ? null : points[active]);
-	const readoutLeft = $derived.by(() => {
-		if (active === null) return 0;
-		const right = x(active) + step / 2 + 10;
-		return right + READOUT_WIDTH <= width
-			? right
-			: Math.max(0, x(active) - step / 2 - 10 - READOUT_WIDTH);
 	});
 
 	function formatOffsetHint(offset: number | null): string {
@@ -204,7 +184,7 @@
 	}
 
 	const valueText = $derived.by(() => {
-		const p = points[active ?? points.length - 1];
+		const p = cursor.announcedPoint;
 		if (!p) return '';
 		const date = formatDate(dayToDate(p.night).getTime(), {
 			weekday: 'short',
@@ -213,36 +193,6 @@
 		});
 		return `${date}: ${m.sleep_sources_legend_sc()} ${sourceValueText('sc', p)}, ${m.sleep_sources_legend_gh()} ${sourceValueText('gh', p)}`;
 	});
-
-	function pick(clientX: number, target: SVGSVGElement): void {
-		if (points.length === 0) return;
-		const offset = clientX - target.getBoundingClientRect().left - LEFT;
-		active = Math.min(points.length - 1, Math.max(0, Math.floor(offset / step)));
-		chosenByKeyboard = false;
-	}
-
-	// Browsers also send pointerleave when the page moves under a mouse that is not moving.
-	// That must not clear the day a keyboard user is reading.
-	function onpointerleave(): void {
-		if (!chosenByKeyboard) active = null;
-	}
-
-	function onkeydown(event: KeyboardEvent): void {
-		const last = points.length - 1;
-		if (last < 0) return;
-		const current = active ?? last;
-		const targets: Partial<Record<string, number>> = {
-			ArrowLeft: current - 1,
-			ArrowRight: current + 1,
-			Home: 0,
-			End: last
-		};
-		const next = targets[event.key];
-		if (next === undefined) return;
-		event.preventDefault();
-		active = Math.min(last, Math.max(0, next));
-		chosenByKeyboard = true;
-	}
 
 	const stageTotal = $derived(
 		comparison.googleStages
@@ -436,200 +386,157 @@
 				</li>
 			</ul>
 
-			<div
-				class="relative focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
-				bind:clientWidth={width}
-				role="slider"
-				aria-label={m.sleep_sources_chart_label()}
-				aria-valuemin={0}
-				aria-valuemax={Math.max(0, points.length - 1)}
-				aria-valuenow={active ?? points.length - 1}
-				aria-valuetext={valueText}
-				tabindex="0"
-				{onkeydown}
-				onfocus={() => (active ??= points.length - 1)}
-				onblur={() => (active = null)}
-			>
-				<svg
-					width={width || undefined}
-					height={HEIGHT}
-					class="block w-full touch-pan-y select-none"
-					aria-hidden="true"
-					onpointermove={(event) => pick(event.clientX, event.currentTarget)}
-					onpointerdown={(event) => pick(event.clientX, event.currentTarget)}
-					{onpointerleave}
-				>
-					{#if width > 0}
-						{#each yTicks as tick (tick.y)}
-							<line
-								x1={LEFT}
-								x2={width - RIGHT}
-								y1={tick.y}
-								y2={tick.y}
-								class="stroke-night-rule"
-							/>
-							<text
-								x={LEFT - 8}
-								y={tick.y}
-								dy="0.32em"
-								text-anchor="end"
-								class="fill-moon-2 text-xs"
-							>
-								{tick.label}
-							</text>
-						{/each}
+			<SliderChart {cursor} label={m.sleep_sources_chart_label()} {valueText} height={HEIGHT}>
+				{#each yTicks as tick (tick.y)}
+					<line x1={LEFT} x2={width - RIGHT} y1={tick.y} y2={tick.y} class="stroke-night-rule" />
+					<text x={LEFT - 8} y={tick.y} dy="0.32em" text-anchor="end" class="fill-moon-2 text-xs">
+						{tick.label}
+					</text>
+				{/each}
 
-						{#if active !== null}
+				{#if active !== null}
+					<rect
+						x={x(active) - step / 2}
+						y={TOP}
+						width={step}
+						height={innerHeight}
+						class="fill-moon/10"
+					/>
+				{/if}
+
+				{#each points as point, index (point.night)}
+					{@const cx = x(index)}
+					{@const dim = active !== null && active !== index}
+
+					{#if metric === 'timing'}
+						{#if point.sleepCycleBedMinute !== null && point.sleepCycleWakeMinute !== null}
+							{@const y1 = yTiming(point.sleepCycleBedMinute)}
+							{@const y2 = yTiming(point.sleepCycleWakeMinute)}
 							<rect
-								x={x(active) - step / 2}
-								y={TOP}
-								width={step}
-								height={innerHeight}
-								class="fill-moon/10"
+								x={cx - pairHalf - barW / 2}
+								y={Math.min(y1, y2)}
+								width={barW}
+								height={Math.max(2, Math.abs(y2 - y1))}
+								class="fill-sleep"
+								opacity={dim ? 0.35 : 0.9}
 							/>
 						{/if}
-
-						{#each points as point, index (point.night)}
-							{@const cx = x(index)}
-							{@const dim = active !== null && active !== index}
-
-							{#if metric === 'timing'}
-								{#if point.sleepCycleBedMinute !== null && point.sleepCycleWakeMinute !== null}
-									{@const y1 = yTiming(point.sleepCycleBedMinute)}
-									{@const y2 = yTiming(point.sleepCycleWakeMinute)}
-									<rect
-										x={cx - pairHalf - barW / 2}
-										y={Math.min(y1, y2)}
-										width={barW}
-										height={Math.max(2, Math.abs(y2 - y1))}
-										class="fill-sleep"
-										opacity={dim ? 0.35 : 0.9}
-									/>
-								{/if}
-								{#if point.googleBedMinute !== null && point.googleWakeMinute !== null}
-									{@const y1 = yTiming(point.googleBedMinute)}
-									{@const y2 = yTiming(point.googleWakeMinute)}
-									<rect
-										x={cx + pairHalf - barW / 2}
-										y={Math.min(y1, y2)}
-										width={barW}
-										height={Math.max(2, Math.abs(y2 - y1))}
-										class="fill-moon"
-										opacity={dim ? 0.35 : 0.85}
-									/>
-								{/if}
-							{:else if metric === 'efficiency'}
-								{@const scVal = point.sleepCycleEfficiency}
-								{@const ghVal = point.googleEfficiency}
-								{#if scVal !== null && ghVal !== null}
-									<line
-										x1={cx}
-										x2={cx}
-										y1={yPercent(scVal)}
-										y2={yPercent(ghVal)}
-										class="stroke-moon-2/60"
-										stroke-width="1.5"
-										opacity={dim ? 0.35 : 0.9}
-									/>
-								{/if}
-								{#if scVal !== null}
-									<circle
-										{cx}
-										cy={yPercent(scVal)}
-										r={3.5}
-										class="fill-sleep"
-										opacity={dim ? 0.35 : 1}
-									/>
-								{/if}
-								{#if ghVal !== null}
-									<circle
-										{cx}
-										cy={yPercent(ghVal)}
-										r={3.5}
-										class="fill-moon stroke-night"
-										stroke-width="1"
-										opacity={dim ? 0.35 : 1}
-									/>
-								{/if}
-							{:else}
-								{@const scMin =
-									metric === 'asleep' ? point.sleepCycleAsleepMin : point.sleepCycleInBedMin}
-								{@const ghMin = metric === 'asleep' ? point.googleAsleepMin : point.googleInBedMin}
-								{#if step >= 14}
-									{#if scMin !== null}
-										{@const topY = yMinutes(scMin)}
-										<rect
-											x={cx - barW - 0.75}
-											y={topY}
-											width={barW}
-											height={Math.max(1, CHART_HEIGHT - topY)}
-											class="fill-sleep"
-											opacity={dim ? 0.35 : 0.9}
-										/>
-									{/if}
-									{#if ghMin !== null}
-										{@const topY = yMinutes(ghMin)}
-										<rect
-											x={cx + 0.75}
-											y={topY}
-											width={barW}
-											height={Math.max(1, CHART_HEIGHT - topY)}
-											class="fill-moon"
-											opacity={dim ? 0.35 : 0.85}
-										/>
-									{/if}
-								{:else}
-									{#if scMin !== null && ghMin !== null}
-										<line
-											x1={cx}
-											x2={cx}
-											y1={yMinutes(scMin)}
-											y2={yMinutes(ghMin)}
-											class="stroke-moon-2/60"
-											stroke-width="1.5"
-											opacity={dim ? 0.35 : 0.85}
-										/>
-									{/if}
-									{#if scMin !== null}
-										<circle
-											{cx}
-											cy={yMinutes(scMin)}
-											r={2.75}
-											class="fill-sleep"
-											opacity={dim ? 0.35 : 1}
-										/>
-									{/if}
-									{#if ghMin !== null}
-										<circle
-											{cx}
-											cy={yMinutes(ghMin)}
-											r={2.75}
-											class="fill-moon"
-											opacity={dim ? 0.35 : 1}
-										/>
-									{/if}
-								{/if}
+						{#if point.googleBedMinute !== null && point.googleWakeMinute !== null}
+							{@const y1 = yTiming(point.googleBedMinute)}
+							{@const y2 = yTiming(point.googleWakeMinute)}
+							<rect
+								x={cx + pairHalf - barW / 2}
+								y={Math.min(y1, y2)}
+								width={barW}
+								height={Math.max(2, Math.abs(y2 - y1))}
+								class="fill-moon"
+								opacity={dim ? 0.35 : 0.85}
+							/>
+						{/if}
+					{:else if metric === 'efficiency'}
+						{@const scVal = point.sleepCycleEfficiency}
+						{@const ghVal = point.googleEfficiency}
+						{#if scVal !== null && ghVal !== null}
+							<line
+								x1={cx}
+								x2={cx}
+								y1={yPercent(scVal)}
+								y2={yPercent(ghVal)}
+								class="stroke-moon-2/60"
+								stroke-width="1.5"
+								opacity={dim ? 0.35 : 0.9}
+							/>
+						{/if}
+						{#if scVal !== null}
+							<circle
+								{cx}
+								cy={yPercent(scVal)}
+								r={3.5}
+								class="fill-sleep"
+								opacity={dim ? 0.35 : 1}
+							/>
+						{/if}
+						{#if ghVal !== null}
+							<circle
+								{cx}
+								cy={yPercent(ghVal)}
+								r={3.5}
+								class="fill-moon stroke-night"
+								stroke-width="1"
+								opacity={dim ? 0.35 : 1}
+							/>
+						{/if}
+					{:else}
+						{@const scMin =
+							metric === 'asleep' ? point.sleepCycleAsleepMin : point.sleepCycleInBedMin}
+						{@const ghMin = metric === 'asleep' ? point.googleAsleepMin : point.googleInBedMin}
+						{#if step >= 14}
+							{#if scMin !== null}
+								{@const topY = yMinutes(scMin)}
+								<rect
+									x={cx - barW - 0.75}
+									y={topY}
+									width={barW}
+									height={Math.max(1, CHART_HEIGHT - topY)}
+									class="fill-sleep"
+									opacity={dim ? 0.35 : 0.9}
+								/>
 							{/if}
-						{/each}
-
-						{#each xTicks as tick (tick.point.night)}
-							<text
-								x={x(tick.index)}
-								y={HEIGHT - 8}
-								text-anchor="middle"
-								class="fill-moon-2 text-xs"
-							>
-								{formatDate(dayToDate(tick.point.night).getTime())}
-							</text>
-						{/each}
+							{#if ghMin !== null}
+								{@const topY = yMinutes(ghMin)}
+								<rect
+									x={cx + 0.75}
+									y={topY}
+									width={barW}
+									height={Math.max(1, CHART_HEIGHT - topY)}
+									class="fill-moon"
+									opacity={dim ? 0.35 : 0.85}
+								/>
+							{/if}
+						{:else}
+							{#if scMin !== null && ghMin !== null}
+								<line
+									x1={cx}
+									x2={cx}
+									y1={yMinutes(scMin)}
+									y2={yMinutes(ghMin)}
+									class="stroke-moon-2/60"
+									stroke-width="1.5"
+									opacity={dim ? 0.35 : 0.85}
+								/>
+							{/if}
+							{#if scMin !== null}
+								<circle
+									{cx}
+									cy={yMinutes(scMin)}
+									r={2.75}
+									class="fill-sleep"
+									opacity={dim ? 0.35 : 1}
+								/>
+							{/if}
+							{#if ghMin !== null}
+								<circle
+									{cx}
+									cy={yMinutes(ghMin)}
+									r={2.75}
+									class="fill-moon"
+									opacity={dim ? 0.35 : 1}
+								/>
+							{/if}
+						{/if}
 					{/if}
-				</svg>
+				{/each}
 
-				{#if activePoint !== null}
+				{#each cursor.xTicks as tick (tick.point.night)}
+					<text x={x(tick.index)} y={HEIGHT - 8} text-anchor="middle" class="fill-moon-2 text-xs">
+						{formatDate(dayToDate(tick.point.night).getTime())}
+					</text>
+				{/each}
+				{#snippet readout(activePoint)}
 					{@const delta = pointDeltaText(activePoint)}
 					<div
 						class="pointer-events-none absolute top-3 z-10 w-[224px] border border-night-rule bg-night-2 px-3 py-2.5 text-xs text-moon shadow-lift"
-						style:left="{readoutLeft}px"
+						style:left="{cursor.readoutLeft}px"
 					>
 						<p class="font-medium">
 							{formatDate(dayToDate(activePoint.night).getTime(), {
@@ -661,8 +568,8 @@
 							{/if}
 						</dl>
 					</div>
-				{/if}
-			</div>
+				{/snippet}
+			</SliderChart>
 		</div>
 	{/if}
 

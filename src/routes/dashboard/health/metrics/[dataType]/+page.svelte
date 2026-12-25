@@ -309,7 +309,7 @@
 						{#each records as record, index (index)}
 							<tr class="border-t border-rule align-baseline">
 								<td class={cn(PINNED, 'py-3 text-sm whitespace-nowrap text-ink-2')}>
-									{formatRecordedDate(metric, record.recordTimestamp, record.localDate)}
+									{formatRecordedDate(metric, record.recordTimestamp, record.localDate) ?? '−'}
 								</td>
 								<td class="py-3 pr-8 text-right whitespace-nowrap"
 									><Measure

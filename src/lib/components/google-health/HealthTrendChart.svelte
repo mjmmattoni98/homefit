@@ -4,6 +4,7 @@
 	import * as Chart from '#lib/components/ui/chart/index.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { sparseTicks, timeAxis, tooltipDate } from '#lib/charts.js';
+	import { dayToDate } from '#lib/days.js';
 	import { formatCompact } from '#lib/format.js';
 	import { metricLabel } from '#lib/google-health/labels.js';
 	import {
@@ -52,7 +53,7 @@
 			if (rawValue === null) return [];
 			return [
 				{
-					date: new Date(`${summary.localDate}T12:00:00.000Z`),
+					date: dayToDate(summary.localDate),
 					value: metric.aggregation === 'duration' ? rawValue / 3600 : rawValue
 				}
 			];

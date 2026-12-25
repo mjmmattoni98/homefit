@@ -2,7 +2,7 @@
 	import { ChartCursor } from '#lib/chart-cursor.svelte.js';
 	import Measure from '#lib/components/Measure.svelte';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { dayToDate } from '#lib/days.js';
+	import { dayFromNumber, dayNumber, dayToDate } from '#lib/days.js';
 	import { formatDate, formatNumber, formatSigned } from '#lib/format.js';
 	import { metricLabel } from '#lib/google-health/labels.js';
 	import {
@@ -109,6 +109,12 @@
 		return unit ? `${formatSigned(diff, digits)} ${unit}` : formatSigned(diff, digits);
 	}
 
+	/** The second metric's own date when it is read a day later than the first. */
+	function laterDate(date: string): string | null {
+		if (lagDays === 0) return null;
+		return formatDate(dayToDate(dayFromNumber(dayNumber(date) + lagDays)).getTime());
+	}
+
 	// What a screen reader announces for the inspected day.
 	const valueText = $derived.by(() => {
 		const point = cursor.announcedPoint;
@@ -118,7 +124,9 @@
 			day: 'numeric',
 			month: 'short'
 		});
-		return `${date}: ${metricLabel(leftMetric.dataType)} ${formatDisplay(leftMetric, point.left)}, ${metricLabel(rightMetric.dataType)} ${formatDisplay(rightMetric, point.right)}`;
+		const later = laterDate(point.date);
+		const second = `${metricLabel(rightMetric.dataType)}${later === null ? '' : ` (${later})`}`;
+		return `${date}: ${metricLabel(leftMetric.dataType)} ${formatDisplay(leftMetric, point.left)}, ${second} ${formatDisplay(rightMetric, point.right)}`;
 	});
 </script>
 
@@ -311,6 +319,7 @@
 						</text>
 					{/each}
 					{#snippet readout(activePoint)}
+						{@const later = laterDate(activePoint.date)}
 						<div
 							class="pointer-events-none absolute top-3 z-10 w-[228px] border border-rule bg-day px-3 py-2.5 text-xs text-ink shadow-lift"
 							style:left="{cursor.readoutLeft}px"
@@ -336,6 +345,9 @@
 									<dt class="flex items-center gap-1.5 truncate text-ink-2">
 										<span class="size-2 shrink-0 bg-ink-2"></span>
 										<span class="truncate">{metricLabel(rightMetric.dataType)}</span>
+										{#if later !== null}
+											<span class="shrink-0 text-ink-3">{later}</span>
+										{/if}
 									</dt>
 									<dd class="shrink-0 font-medium">
 										{formatDisplay(rightMetric, activePoint.right)}

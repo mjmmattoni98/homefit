@@ -69,7 +69,13 @@
 		try {
 			const text = await file.text();
 			// Export times are read in the zone saved for this account; the first file saves it.
-			const timeZone = await getImportTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+			const timeZone = await getImportTimeZone(
+				Intl.DateTimeFormat().resolvedOptions().timeZone
+			).catch(() => null);
+			if (timeZone === null) {
+				parseError = m.import_zone_error();
+				return;
+			}
 			parsedZone = timeZone;
 			if (kind === 'sleep') {
 				const parsed = parseSleepCsv(text, timeZone);

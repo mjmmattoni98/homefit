@@ -224,12 +224,10 @@ function primaryValue(
 		case 'bodyweight':
 			return session.maxReps;
 		case 'cardio':
-			return Number(
-				(session.distanceKm > 0 && session.durationSeconds > 0
-					? session.durationSeconds / 60 / session.distanceKm
-					: session.distanceKm
-				).toFixed(2)
-			);
+			// A session without a time has no pace; its distance still shows in the bars.
+			return session.distanceKm > 0
+				? Number((session.durationSeconds / 60 / session.distanceKm).toFixed(2))
+				: 0;
 		case 'duration':
 			return Number((session.durationSeconds / 60).toFixed(1));
 	}

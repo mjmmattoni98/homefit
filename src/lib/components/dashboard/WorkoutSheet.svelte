@@ -74,7 +74,12 @@
 			</div>
 		{:else if !workout}
 			<Sheet.Header class="px-6 pt-6 pr-14">
-				<Sheet.Title class="text-2xl">{m.workout_not_found()}</Sheet.Title>
+				{#if workoutQuery?.error === undefined}
+					<Sheet.Title class="text-2xl">{m.workout_not_found()}</Sheet.Title>
+				{:else}
+					<Sheet.Title class="text-2xl">{m.data_error_title()}</Sheet.Title>
+					<Sheet.Description>{m.data_error_description()}</Sheet.Description>
+				{/if}
 			</Sheet.Header>
 		{:else}
 			<Sheet.Header class="gap-1.5 border-b border-rule px-6 pt-6 pr-14 pb-5">

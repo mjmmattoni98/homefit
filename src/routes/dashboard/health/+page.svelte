@@ -4,9 +4,10 @@
 	import { page } from '$app/state';
 	import { getCategories, getOverview } from '#lib/remote/health.remote.js';
 	import { getSleepWindow } from '#lib/remote/imports.remote.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import { buttonVariants } from '#lib/components/ui/button/index.js';
+	import { Button, buttonVariants } from '#lib/components/ui/button/index.js';
 	import SleepSourcesChart from '#lib/components/dashboard/SleepSourcesChart.svelte';
 	import HealthCompareSection from '#lib/components/google-health/HealthCompareSection.svelte';
 	import HealthMetricCard from '#lib/components/google-health/HealthMetricCard.svelte';
@@ -18,6 +19,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { compareSleepSources } from '#lib/sleep-sources.js';
 	import { cn } from '#lib/utils.js';
+	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 
 	const OVERVIEW_DAYS = 30;
@@ -56,6 +58,15 @@
 			data.today
 		);
 	});
+	const sleepFailed = $derived(sleepQuery?.error !== undefined);
+	const retrySleep = () => void sleepQuery?.refresh().catch(() => {});
+
+	function chooseSleepDays(days: number) {
+		// Choosing the period that failed asks for it again.
+		if (days === sleepDays) retrySleep();
+		else sleepDays = days;
+	}
+
 	const recentActivity = $derived(overview?.recentActivity ?? []);
 	const chartMetric = $derived(
 		overview?.metrics.find((metric) =>
@@ -247,7 +258,7 @@
 											metric,
 											metric.latestSummary.latestTimestamp,
 											metric.latestSummary.localDate
-										)}
+										) ?? '−'}
 									</span>
 									<span class="text-right">{metric.latestSummary.count}</span>
 								</a>
@@ -259,13 +270,23 @@
 		</section>
 	</div>
 
-	{#if sleepComparison !== null}
-		<div class="mt-16">
+	{#if sleepFailed}
+		<Alert.Root variant="destructive" class="mt-16">
+			<AlertCircleIcon data-slot="icon" />
+			<Alert.Title>{m.health_sleep_error()}</Alert.Title>
+			<Alert.Action>
+				<Button variant="outline" size="sm" onclick={retrySleep}>{m.ai_insight_try_again()}</Button>
+			</Alert.Action>
+		</Alert.Root>
+	{/if}
+	{#if sleep !== null && sleepComparison !== null}
+		<div class={sleepFailed ? 'mt-6' : 'mt-16'}>
+			<!-- After a failure the figures are still those of the last period, so it stays selected. -->
 			<SleepSourcesChart
 				comparison={sleepComparison}
-				days={sleepDays}
+				days={sleepFailed ? sleep.days : sleepDays}
 				dayOptions={SLEEP_PERIODS}
-				ondayschange={(next) => (sleepDays = next)}
+				ondayschange={chooseSleepDays}
 			/>
 		</div>
 	{/if}

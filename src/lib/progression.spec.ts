@@ -5,6 +5,7 @@ import {
 	buildRepMaxLedger,
 	formatPaceMinPerKm,
 	matchScaleWeight,
+	primarySeriesForMode,
 	summarizeExerciseProgression
 } from './progression';
 
@@ -35,6 +36,18 @@ function session(
 }
 
 describe('progression analytics', () => {
+	it('leaves cardio sessions without a time out of the pace', () => {
+		const run = (day: string, distanceKm: number, minutes: number) =>
+			session(day, 0, 0, { distanceKm, durationSeconds: minutes * 60 });
+		expect(
+			primarySeriesForMode(
+				[run('2026-10-01', 5, 25), run('2026-10-03', 10, 0), run('2026-10-05', 0, 30)],
+				'cardio',
+				'e1rm'
+			).map((point) => point.value)
+		).toEqual([5]);
+	});
+
 	it('builds best-at-reps ledger and flags PR sessions after the baseline session', () => {
 		const sessions = [
 			session('2026-10-01', 80, 8),

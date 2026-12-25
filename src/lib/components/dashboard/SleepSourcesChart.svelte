@@ -162,7 +162,7 @@
 			const bed = p.sleepCycleBedMinute !== null ? formatEveningMinute(p.sleepCycleBedMinute) : '—';
 			const wake =
 				p.sleepCycleWakeMinute !== null ? formatEveningMinute(p.sleepCycleWakeMinute) : '—';
-			return `${bed} to ${wake}`;
+			return m.chart_time_range({ from: bed, to: wake });
 		}
 		if (!p.googleHealth) return m.chart_not_tracked();
 		if (metric === 'asleep') {
@@ -180,7 +180,7 @@
 		}
 		const bed = p.googleBedMinute !== null ? formatEveningMinute(p.googleBedMinute) : '—';
 		const wake = p.googleWakeMinute !== null ? formatEveningMinute(p.googleWakeMinute) : '—';
-		return `${bed} to ${wake}`;
+		return m.chart_time_range({ from: bed, to: wake });
 	}
 
 	const valueText = $derived.by(() => {

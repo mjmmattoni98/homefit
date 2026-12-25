@@ -1,4 +1,4 @@
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import GoogleHealthImportCard from './GoogleHealthImportCard.svelte';
@@ -159,6 +159,20 @@ describe('GoogleHealthImportCard', () => {
 		await dialog.getByRole('button', { name: 'Disconnect Google Health' }).click();
 
 		expect(mocks.disconnect).toHaveBeenCalledWith();
+	});
+
+	it('asks for the phrase again after the dialog is closed with Escape', async () => {
+		mocks.connectionQuery.current = connection('disconnected');
+		render(GoogleHealthImportCard);
+		const open = page.getByRole('button', { name: 'Delete imported data', exact: true });
+		await open.click();
+		const dialog = page.getByRole('alertdialog');
+		await dialog.getByLabelText('Confirmation').fill('DELETE GOOGLE DATA');
+		await userEvent.keyboard('{Escape}');
+		await expect.element(dialog).not.toBeInTheDocument();
+
+		await open.click();
+		await expect.element(dialog.getByLabelText('Confirmation')).toHaveValue('');
 	});
 
 	it('requires the exact phrase before deleting imported data', async () => {

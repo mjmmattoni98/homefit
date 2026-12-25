@@ -10,7 +10,8 @@
 		formatEveningMinute,
 		type PairedSleepNight,
 		type SleepSourceMetric,
-		type SleepSourcesSummary
+		type SleepSourcesSummary,
+		type SourceNight
 	} from '#lib/sleep-sources.js';
 	import { cn } from '#lib/utils.js';
 	import SliderChart from './SliderChart.svelte';
@@ -63,28 +64,22 @@
 	const pairHalf = $derived(Math.max(1, Math.min(7, step * 0.24)));
 	const barW = $derived(Math.max(1.5, Math.min(10, step * 0.28)));
 
+	const sources = $derived(
+		points.flatMap((p) => [p.sleepCycle, p.googleHealth]).filter((source) => source !== null)
+	);
+	const minutesOf = (source: SourceNight | null) =>
+		source && (metric === 'inBed' ? source.inBedMin : source.asleepMin);
+
 	// Duration scale (hours) for 'asleep' & 'inBed'
-	const maxHours = $derived.by(() => {
-		let maxMin = 8 * 60;
-		for (const p of points) {
-			if (metric === 'asleep') {
-				maxMin = Math.max(maxMin, p.sleepCycleAsleepMin ?? 0, p.googleAsleepMin ?? 0);
-			} else if (metric === 'inBed') {
-				maxMin = Math.max(maxMin, p.sleepCycleInBedMin ?? 0, p.googleInBedMin ?? 0);
-			}
-		}
-		return Math.max(8, Math.ceil(maxMin / 120) * 2);
-	});
+	const maxHours = $derived(
+		Math.max(8, Math.ceil(Math.max(...sources.map((source) => minutesOf(source) ?? 0)) / 120) * 2)
+	);
 
 	// Timing scale (evening offset minutes from 18:00, e.g. 21:00 = 180 .. 11:00 = 1020)
 	const timingAxis = $derived(
 		eveningAxis(
-			points
-				.flatMap((p) => [p.sleepCycleBedMinute, p.googleBedMinute])
-				.filter((time) => time !== null),
-			points
-				.flatMap((p) => [p.sleepCycleWakeMinute, p.googleWakeMinute])
-				.filter((time) => time !== null)
+			sources.map((source) => source.bedMinute),
+			sources.map((source) => source.wakeMinute)
 		)
 	);
 
@@ -123,64 +118,35 @@
 			: m.sleep_sources_offset_later({ minutes: formatNumber(rounded) });
 	}
 
-	function pointDeltaText(p: PairedSleepNight): string | null {
-		if (metric === 'asleep' && p.sleepCycleAsleepMin !== null && p.googleAsleepMin !== null) {
-			return `${formatSigned(p.sleepCycleAsleepMin - p.googleAsleepMin, 0)} min`;
-		}
-		if (metric === 'inBed' && p.sleepCycleInBedMin !== null && p.googleInBedMin !== null) {
-			return `${formatSigned(p.sleepCycleInBedMin - p.googleInBedMin, 0)} min`;
-		}
-		if (metric === 'efficiency' && p.sleepCycleEfficiency !== null && p.googleEfficiency !== null) {
+	function pointDeltaText({ sleepCycle, googleHealth }: PairedSleepNight): string | null {
+		if (sleepCycle === null || googleHealth === null) return null;
+		if (metric === 'efficiency') {
+			if (sleepCycle.efficiency === null || googleHealth.efficiency === null) return null;
 			return m.points_short({
-				value: formatSigned(p.sleepCycleEfficiency - p.googleEfficiency, 1)
+				value: formatSigned(sleepCycle.efficiency - googleHealth.efficiency, 1)
 			});
 		}
-		if (metric === 'timing' && p.sleepCycleBedMinute !== null && p.googleBedMinute !== null) {
-			return `${formatSigned(p.sleepCycleBedMinute - p.googleBedMinute, 0)} min`;
-		}
-		return null;
+		const field = { asleep: 'asleepMin', inBed: 'inBedMin', timing: 'bedMinute' } as const;
+		return `${formatSigned(sleepCycle[field[metric]] - googleHealth[field[metric]], 0)} min`;
 	}
 
-	function sourceValueText(side: 'sc' | 'gh', p: PairedSleepNight): string {
-		if (side === 'sc') {
-			if (!p.sleepCycle) return m.chart_not_tracked();
-			if (metric === 'asleep') {
-				return p.sleepCycleAsleepMin !== null
-					? formatHours(p.sleepCycleAsleepMin * 60)
-					: m.chart_not_tracked();
-			}
-			if (metric === 'inBed') {
-				return p.sleepCycleInBedMin !== null
-					? formatHours(p.sleepCycleInBedMin * 60)
-					: m.chart_not_tracked();
-			}
-			if (metric === 'efficiency') {
-				return p.sleepCycleEfficiency !== null
-					? `${Math.round(p.sleepCycleEfficiency)}%`
-					: m.chart_not_tracked();
-			}
-			const bed = p.sleepCycleBedMinute !== null ? formatEveningMinute(p.sleepCycleBedMinute) : '—';
-			const wake =
-				p.sleepCycleWakeMinute !== null ? formatEveningMinute(p.sleepCycleWakeMinute) : '—';
-			return m.chart_time_range({ from: bed, to: wake });
+	function sourceValueText(source: SourceNight | null): string {
+		if (source === null) return m.chart_not_tracked();
+		switch (metric) {
+			case 'asleep':
+				return formatHours(source.asleepMin * 60);
+			case 'inBed':
+				return formatHours(source.inBedMin * 60);
+			case 'efficiency':
+				return source.efficiency === null
+					? m.chart_not_tracked()
+					: `${Math.round(source.efficiency)}%`;
+			case 'timing':
+				return m.chart_time_range({
+					from: formatEveningMinute(source.bedMinute),
+					to: formatEveningMinute(source.wakeMinute)
+				});
 		}
-		if (!p.googleHealth) return m.chart_not_tracked();
-		if (metric === 'asleep') {
-			return p.googleAsleepMin !== null
-				? formatHours(p.googleAsleepMin * 60)
-				: m.chart_not_tracked();
-		}
-		if (metric === 'inBed') {
-			return p.googleInBedMin !== null ? formatHours(p.googleInBedMin * 60) : m.chart_not_tracked();
-		}
-		if (metric === 'efficiency') {
-			return p.googleEfficiency !== null
-				? `${Math.round(p.googleEfficiency)}%`
-				: m.chart_not_tracked();
-		}
-		const bed = p.googleBedMinute !== null ? formatEveningMinute(p.googleBedMinute) : '—';
-		const wake = p.googleWakeMinute !== null ? formatEveningMinute(p.googleWakeMinute) : '—';
-		return m.chart_time_range({ from: bed, to: wake });
 	}
 
 	const valueText = $derived.by(() => {
@@ -191,7 +157,7 @@
 			day: 'numeric',
 			month: 'short'
 		});
-		return `${date}: ${m.sleep_sources_legend_sc()} ${sourceValueText('sc', p)}, ${m.sleep_sources_legend_gh()} ${sourceValueText('gh', p)}`;
+		return `${date}: ${m.sleep_sources_legend_sc()} ${sourceValueText(p.sleepCycle)}, ${m.sleep_sources_legend_gh()} ${sourceValueText(p.googleHealth)}`;
 	});
 
 	const stageTotal = $derived(
@@ -409,9 +375,9 @@
 					{@const dim = active !== null && active !== index}
 
 					{#if metric === 'timing'}
-						{#if point.sleepCycleBedMinute !== null && point.sleepCycleWakeMinute !== null}
-							{@const y1 = yTiming(point.sleepCycleBedMinute)}
-							{@const y2 = yTiming(point.sleepCycleWakeMinute)}
+						{#if point.sleepCycle}
+							{@const y1 = yTiming(point.sleepCycle.bedMinute)}
+							{@const y2 = yTiming(point.sleepCycle.wakeMinute)}
 							<rect
 								x={cx - pairHalf - barW / 2}
 								y={Math.min(y1, y2)}
@@ -421,9 +387,9 @@
 								opacity={dim ? 0.35 : 0.9}
 							/>
 						{/if}
-						{#if point.googleBedMinute !== null && point.googleWakeMinute !== null}
-							{@const y1 = yTiming(point.googleBedMinute)}
-							{@const y2 = yTiming(point.googleWakeMinute)}
+						{#if point.googleHealth}
+							{@const y1 = yTiming(point.googleHealth.bedMinute)}
+							{@const y2 = yTiming(point.googleHealth.wakeMinute)}
 							<rect
 								x={cx + pairHalf - barW / 2}
 								y={Math.min(y1, y2)}
@@ -434,8 +400,8 @@
 							/>
 						{/if}
 					{:else if metric === 'efficiency'}
-						{@const scVal = point.sleepCycleEfficiency}
-						{@const ghVal = point.googleEfficiency}
+						{@const scVal = point.sleepCycle?.efficiency ?? null}
+						{@const ghVal = point.googleHealth?.efficiency ?? null}
 						{#if scVal !== null && ghVal !== null}
 							<line
 								x1={cx}
@@ -467,9 +433,8 @@
 							/>
 						{/if}
 					{:else}
-						{@const scMin =
-							metric === 'asleep' ? point.sleepCycleAsleepMin : point.sleepCycleInBedMin}
-						{@const ghMin = metric === 'asleep' ? point.googleAsleepMin : point.googleInBedMin}
+						{@const scMin = minutesOf(point.sleepCycle)}
+						{@const ghMin = minutesOf(point.googleHealth)}
 						{#if step >= 14}
 							{#if scMin !== null}
 								{@const topY = yMinutes(scMin)}
@@ -551,14 +516,14 @@
 									<span class="size-2 bg-sleep"></span>
 									{m.sleep_sources_legend_sc()}
 								</dt>
-								<dd class="font-medium">{sourceValueText('sc', activePoint)}</dd>
+								<dd class="font-medium">{sourceValueText(activePoint.sleepCycle)}</dd>
 							</div>
 							<div class="flex justify-between gap-2">
 								<dt class="flex items-center gap-1.5 text-moon-2">
 									<span class="size-2 bg-moon"></span>
 									{m.sleep_sources_legend_gh()}
 								</dt>
-								<dd class="font-medium">{sourceValueText('gh', activePoint)}</dd>
+								<dd class="font-medium">{sourceValueText(activePoint.googleHealth)}</dd>
 							</div>
 							{#if delta !== null}
 								<div class="flex justify-between gap-2 border-t border-night-rule pt-1">

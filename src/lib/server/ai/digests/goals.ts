@@ -43,8 +43,8 @@ export async function buildGoalsDigest(
 				day: day.day,
 				workouts: day.workouts,
 				volumeKg: round(day.volume),
-				workingSets: day.workingSets ?? 0,
-				hardSets: day.hardSets ?? 0,
+				workingSets: day.workingSets,
+				hardSets: day.hardSets,
 				meanRpe: round(day.meanRpe)
 			}))
 		}

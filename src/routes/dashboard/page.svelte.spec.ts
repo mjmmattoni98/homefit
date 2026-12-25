@@ -88,6 +88,8 @@ describe('overview period selector', () => {
 				wokeUp: Date.UTC(2026, 3, 2, 6),
 				timeInBedSeconds: 8 * 3600,
 				timeAsleepSeconds: 7 * 3600,
+				asleepAfterSeconds: 600,
+				snoreTimeSeconds: 0,
 				sleepQuality: 80,
 				notes: []
 			}

@@ -17,6 +17,8 @@ function scNight(
 		sleepQuality: quality,
 		timeAsleepSeconds: asleepMin * 60,
 		timeInBedSeconds: inBedMin * 60,
+		asleepAfterSeconds: 600,
+		snoreTimeSeconds: 0,
 		notes: []
 	};
 }
@@ -113,7 +115,7 @@ describe('source availability in the selected period', () => {
 			googleHealth: { nights: 1, latestNight: '2026-11-08' }
 		});
 		expect(result.sharedNights).toBe(0);
-		expect(result.points[0].googleAsleepMin).toBe(420);
+		expect(result.points[0].googleHealth?.asleepMin).toBe(420);
 	});
 
 	it('reports no main nights when the only source records are short naps', () => {
@@ -133,8 +135,8 @@ describe('source availability in the selected period', () => {
 		];
 		const result = compareSleepSources(sc, gh, 'Europe/Madrid');
 		const matched = result.points.find((p) => p.night === '2026-10-10');
-		expect(matched?.googleAsleepMin).toBe(300);
+		expect(matched?.googleHealth?.asleepMin).toBe(300);
 		// 22:00 UTC in Madrid (CEST, UTC+2) is 00:00 local -> 360 min after 18:00.
-		expect(matched?.sleepCycleBedMinute).toBe(360);
+		expect(matched?.sleepCycle?.bedMinute).toBe(360);
 	});
 });

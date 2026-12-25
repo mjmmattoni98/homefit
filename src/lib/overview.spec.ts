@@ -37,6 +37,8 @@ function night(
 		sleepQuality: quality,
 		timeAsleepSeconds: asleepHours * HOUR,
 		timeInBedSeconds: (asleepHours + 1) * HOUR,
+		asleepAfterSeconds: 600,
+		snoreTimeSeconds: 0,
 		notes,
 		...overrides
 	};
@@ -48,7 +50,15 @@ function training(
 	workouts = 1,
 	overrides: Partial<TrainingDay> = {}
 ): TrainingDay {
-	return { day, workouts, volume, ...overrides };
+	return {
+		day,
+		workouts,
+		volume,
+		workingSets: 10,
+		hardSets: 0,
+		latestEndTime: Date.parse(`${day}T12:00:00Z`),
+		...overrides
+	};
 }
 
 describe('mainNights and recordsByDay', () => {

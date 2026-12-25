@@ -1,4 +1,4 @@
-import { dayFromNumber, dayNumber } from '#lib/days.js';
+import { dayFromNumber, dayNumber, weekdayIndex } from '#lib/days.js';
 
 /**
  * Rules for daily home goals: which goals and targets apply on a day, whether the day counts,
@@ -108,12 +108,6 @@ export interface GoalHistory {
 	days: HistoryDay[];
 	currentStreak: number;
 	bestStreak: number;
-}
-
-/** Monday = 0 … Sunday = 6. */
-export function weekdayIndex(day: string): number {
-	// 1970-01-01 was a Thursday, the fourth day of a Monday-based week.
-	return (((dayNumber(day) + 3) % 7) + 7) % 7;
 }
 
 function latestOnOrBefore<T extends { effectiveFrom: string }>(

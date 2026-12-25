@@ -8,7 +8,16 @@
 	import { eveningAxis, formatEveningMinute } from '#lib/sleep-sources.js';
 	import SliderChart from './SliderChart.svelte';
 
-	let { circadian }: { circadian: CircadianSummary } = $props();
+	let {
+		circadian,
+		regularity,
+		latencyMin
+	}: {
+		circadian: CircadianSummary;
+		/** Mean Sleep Cycle regularity (0–100) and minutes to fall asleep over the same nights. */
+		regularity: number | null;
+		latencyMin: number | null;
+	} = $props();
 
 	const points = $derived(circadian.points);
 	const CHART_HEIGHT = 204;
@@ -91,9 +100,9 @@
 					unitClass="ml-[0.2em] text-[0.45em] font-medium text-moon-2"
 				/>
 			</dd>
-			{#if circadian.meanLatencyMin !== null}
+			{#if latencyMin !== null}
 				<dd class="text-sm text-moon-2">
-					{m.kpi_latency_only({ latency: formatNumber(Math.round(circadian.meanLatencyMin)) })}
+					{m.kpi_latency_only({ latency: formatNumber(Math.round(latencyMin)) })}
 				</dd>
 			{/if}
 		</div>
@@ -113,9 +122,7 @@
 			<dt class="text-sm text-moon-2">{m.circadian_regularity()}</dt>
 			<dd>
 				<Measure
-					value={circadian.meanRegularity === null
-						? '—'
-						: `${Math.round(circadian.meanRegularity)}%`}
+					value={regularity === null ? '—' : `${Math.round(regularity)}%`}
 					class="text-3xl font-figure sm:text-4xl"
 					unitClass="ml-[0.2em] text-[0.45em] font-medium text-moon-2"
 				/>

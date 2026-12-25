@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { WorkoutSummary } from '#lib/server/workouts.js';
 	import { formatDate, formatNumber } from '#lib/format.js';
-	import { qualityBand } from '#lib/overview.js';
+	import { qualityBand, type WorkoutNightRow } from '#lib/overview.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
@@ -11,7 +11,7 @@
 		onselect
 	}: {
 		/** Newest first, with prior night readiness and the night that began on the workout's day. */
-		rows: { workout: WorkoutSummary; priorQuality?: number | null; quality: number | null }[];
+		rows: WorkoutNightRow[];
 		onselect: (workoutId: string) => void;
 	} = $props();
 
@@ -51,7 +51,7 @@
 			</span>
 		</div>
 		<ul>
-			{#each rows as { workout, priorQuality = null, quality } (workout.id)}
+			{#each rows as { workout, priorQuality, quality } (workout.id)}
 				{@const more = workout.exerciseTitles.length - SHOWN_EXERCISES}
 				{@const effort = effortMeta(workout)}
 				<li class="border-t border-rule">

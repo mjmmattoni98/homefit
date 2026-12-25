@@ -5,7 +5,14 @@
 import type { DailyVitalsPoint } from '#lib/server/dashboard.js';
 import type { SleepNight } from '#lib/server/sleep.js';
 import type { TrainingDay, WorkoutSummary } from '#lib/server/workouts.js';
-import { dayFromNumber, dayNumber, monthStart, weekStart } from '#lib/days.js';
+import {
+	dayFromNumber,
+	dayNumber,
+	localDate,
+	monthStart,
+	weekdayIndex,
+	weekStart
+} from '#lib/days.js';
 import { eveningOffsetMinutes, formatEveningMinute } from '#lib/sleep-sources.js';
 import {
 	compareMeans,
@@ -70,11 +77,11 @@ export function recordsByDay(
 	return records;
 }
 
-/** The first and last day of `period` ending on `today`; 'all' starts at the oldest record. */
+/** The first and last of the `period` days ending on `today`; 'all' starts at the oldest record. */
 export function periodDays(
 	records: ReadonlyMap<string, DayRecord>,
 	today: string,
-	period: Period,
+	period: number | 'all',
 	additionalDays: readonly string[] = []
 ): { from: string; to: string } {
 	if (period !== 'all') return { from: dayFromNumber(dayNumber(today) - period + 1), to: today };
@@ -145,7 +152,7 @@ export function workloadRatio(records: ReadonlyMap<string, DayRecord>, to: strin
 export function summarizePeriod(
 	records: ReadonlyMap<string, DayRecord>,
 	today: string,
-	period: Period,
+	period: number | 'all',
 	additionalDays: readonly string[] = []
 ): PeriodSummary {
 	const { from, to } = periodDays(records, today, period, additionalDays);
@@ -196,24 +203,23 @@ function totals(records: ReadonlyMap<string, DayRecord>, from: string, to: strin
 			volume += record.training.volume;
 		}
 	}
-	const regularities = nights
-		.map((n) => n.regularity)
-		.filter((v): v is number => v !== undefined && Number.isFinite(v));
-	const latencies = nights
-		.map((n) => n.asleepAfterSeconds)
-		.filter((v): v is number => v !== undefined && Number.isFinite(v));
 	return {
 		nights,
 		quality: mean(nights.map((night) => night.sleepQuality)),
 		asleep: mean(nights.map((night) => night.timeAsleepSeconds)),
 		inBed: mean(nights.map((night) => night.timeInBedSeconds)),
 		efficiency: efficiency(nights),
-		regularity: mean(regularities),
-		latencyMin: latencies.length === 0 ? null : (mean(latencies) ?? 0) / 60,
+		regularity: mean(nights.flatMap((night) => night.regularity ?? [])),
+		latencyMin: meanLatencyMin(nights),
 		workouts,
 		trainingDays,
 		volume
 	};
+}
+
+function meanLatencyMin(nights: readonly SleepNight[]): number | null {
+	const seconds = mean(nights.map((night) => night.asleepAfterSeconds));
+	return seconds === null ? null : seconds / 60;
 }
 
 function efficiency(nights: readonly SleepNight[]): number | null {
@@ -304,9 +310,9 @@ export function rollingQuality(
 
 /** Training on the day a night began, a training load band, travel, or a Sleep Cycle note. */
 export interface SleepFactor {
-	/** The note, or null for training, or a built-in factor kind. */
-	note: string | null;
 	kind: 'training' | 'heavy_training' | 'late_workout' | 'away_city' | 'note';
+	/** The note's own text; null for every other kind. */
+	note: string | null;
 	nights: number;
 	/** Mean target value of the nights with the factor. */
 	average: number;
@@ -324,18 +330,17 @@ function targetValue(night: SleepNight, target: SleepFactorTarget): number | nul
 		case 'quality':
 			return night.sleepQuality;
 		case 'latency':
-			return night.asleepAfterSeconds !== undefined ? night.asleepAfterSeconds / 60 : null;
+			return night.asleepAfterSeconds / 60;
 		case 'snore':
-			return night.snoreTimeSeconds !== undefined ? night.snoreTimeSeconds / 60 : null;
+			return night.snoreTimeSeconds / 60;
 		case 'movements':
-			return night.movementsPerHour !== undefined ? night.movementsPerHour : null;
+			return night.movementsPerHour ?? null;
 	}
 }
 
 /**
  * Training, load/timing/travel factors, and the most frequent notes against the chosen target
  * (`quality`, `latency`, `snore`, or `movements`), ranked by corrected evidence.
- * Preserves the exact default signature `sleepFactors(nights, records)` for quality.
  */
 export function sleepFactors(
 	nights: readonly SleepNight[],
@@ -343,7 +348,6 @@ export function sleepFactors(
 	target: SleepFactorTarget = 'quality'
 ): SleepFactor[] {
 	const lowerIsBetter = target !== 'quality';
-	const sign = (diff: number | null) => (diff === null ? null : lowerIsBetter ? -diff : diff);
 
 	const measured = nights.flatMap((night) => {
 		const val = targetValue(night, target);
@@ -363,19 +367,27 @@ export function sleepFactors(
 		}
 	}
 
-	const trainingComparison = compareMeans(training, rest, MIN_COMPARED_NIGHTS);
-	const factors: SleepFactor[] = [
-		{
-			note: null,
-			kind: 'training',
-			nights: training.length,
-			average: mean(training) ?? 0,
-			difference: trainingComparison?.difference ?? null,
-			improvement: sign(trainingComparison?.difference ?? null),
+	const factors: SleepFactor[] = [];
+	const add = (
+		kind: SleepFactor['kind'],
+		note: string | null,
+		withFactor: readonly number[],
+		without: readonly number[]
+	) => {
+		const comparison = compareMeans(withFactor, without);
+		const difference = comparison?.difference ?? null;
+		factors.push({
+			note,
+			kind,
+			nights: withFactor.length,
+			average: mean(withFactor) ?? 0,
+			difference,
+			improvement: difference !== null && lowerIsBetter ? -difference : difference,
 			clear: false,
-			p: trainingComparison?.p ?? null
-		}
-	];
+			p: comparison?.p ?? null
+		});
+	};
+	add('training', null, training, rest);
 
 	// Heavy training dose (upper third of training-day volumes) vs lighter/rest nights, when enough exist.
 	const trainingVolumes = measured
@@ -391,17 +403,7 @@ export function sleepFactors(
 				const vol = records.get(night.night)?.training?.volume ?? 0;
 				(vol >= heavyCutoff ? heavyVals : otherVals).push(val);
 			}
-			const cmp = compareMeans(heavyVals, otherVals, MIN_COMPARED_NIGHTS);
-			factors.push({
-				note: '__heavy_training__',
-				kind: 'heavy_training',
-				nights: heavyVals.length,
-				average: mean(heavyVals) ?? 0,
-				difference: cmp?.difference ?? null,
-				improvement: sign(cmp?.difference ?? null),
-				clear: false,
-				p: cmp?.p ?? null
-			});
+			add('heavy_training', null, heavyVals, otherVals);
 		}
 	}
 
@@ -411,24 +413,14 @@ export function sleepFactors(
 	for (const { night, val } of measured) {
 		const end = records.get(night.night)?.training?.latestEndTime;
 		const bed = night.wentToBed;
-		if (end !== undefined && bed !== undefined && bed > end && bed - end <= 4 * 3600_000) {
+		if (end !== undefined && bed > end && bed - end <= 4 * 3600_000) {
 			lateVals.push(val);
 		} else {
 			nonLateVals.push(val);
 		}
 	}
 	if (lateVals.length >= 3 && nonLateVals.length >= 3) {
-		const cmp = compareMeans(lateVals, nonLateVals, MIN_COMPARED_NIGHTS);
-		factors.push({
-			note: '__late_workout__',
-			kind: 'late_workout',
-			nights: lateVals.length,
-			average: mean(lateVals) ?? 0,
-			difference: cmp?.difference ?? null,
-			improvement: sign(cmp?.difference ?? null),
-			clear: false,
-			p: cmp?.p ?? null
-		});
+		add('late_workout', null, lateVals, nonLateVals);
 	}
 
 	// Away from home city vs home city, when city is recorded on Sleep Cycle exports.
@@ -452,17 +444,7 @@ export function sleepFactors(
 			(night.city === homeCity ? homeVals : awayVals).push(val);
 		}
 		if (awayVals.length >= 3 && homeVals.length >= 3) {
-			const cmp = compareMeans(awayVals, homeVals, MIN_COMPARED_NIGHTS);
-			factors.push({
-				note: '__away_city__',
-				kind: 'away_city',
-				nights: awayVals.length,
-				average: mean(awayVals) ?? 0,
-				difference: cmp?.difference ?? null,
-				improvement: sign(cmp?.difference ?? null),
-				clear: false,
-				p: cmp?.p ?? null
-			});
+			add('away_city', null, awayVals, homeVals);
 		}
 	}
 
@@ -474,17 +456,7 @@ export function sleepFactors(
 		const without = measured
 			.filter(({ night }) => !night.notes.includes(note))
 			.map(({ val }) => val);
-		const comparison = compareMeans(withNote, without, MIN_COMPARED_NIGHTS);
-		factors.push({
-			note,
-			kind: 'note',
-			nights: withNote.length,
-			average: mean(withNote) ?? 0,
-			difference: comparison?.difference ?? null,
-			improvement: sign(comparison?.difference ?? null),
-			clear: false,
-			p: comparison?.p ?? null
-		});
+		add('note', note, withNote, without);
 	}
 	const compared = factors.filter((factor) => factor.p !== null);
 	const rejected = falseDiscoveryRejections(compared.map((factor) => factor.p ?? 1));
@@ -509,15 +481,13 @@ export interface CircadianSummary {
 	points: CircadianNightPoint[];
 	meanBedtime: string | null;
 	meanWakeTime: string | null;
-	meanRegularity: number | null;
-	meanLatencyMin: number | null;
 	/** Weekend sleep midpoint minus weekday sleep midpoint, in minutes (+ = later on weekends). */
 	socialJetlagMin: number | null;
 }
 
 /**
  * Circadian sleep tunnel and social jetlag over `nights` in `timeZone`.
- * Friday (`5`) and Saturday (`6`) evenings are weekend nights (waking Saturday/Sunday morning).
+ * Friday and Saturday evenings are weekend nights (waking Saturday/Sunday morning).
  */
 export function summarizeCircadian(
 	nights: readonly SleepNight[],
@@ -525,38 +495,28 @@ export function summarizeCircadian(
 ): CircadianSummary {
 	const points: CircadianNightPoint[] = [];
 	for (const night of nights) {
-		const startMs = night.wentToBed ?? night.wokeUp - night.timeInBedSeconds * 1000;
-		const bedMinute = eveningOffsetMinutes(startMs, timeZone);
+		const bedMinute = eveningOffsetMinutes(night.wentToBed, timeZone);
 		let wakeMinute = eveningOffsetMinutes(night.wokeUp, timeZone);
 		if (wakeMinute < bedMinute) wakeMinute += 24 * 60;
 		const latencyMin = Math.min(
-			Math.max(0, (night.asleepAfterSeconds ?? 0) / 60),
+			Math.max(0, night.asleepAfterSeconds / 60),
 			Math.max(0, wakeMinute - bedMinute)
 		);
 		const asleepMinute = bedMinute + latencyMin;
 		const midpointMinute = (asleepMinute + wakeMinute) / 2;
-		// 1970-01-01 was Thursday (4). (n + 4) % 7 -> 0=Sun, 1=Mon, ..., 5=Fri, 6=Sat.
-		const dow = (((dayNumber(night.night) + 4) % 7) + 7) % 7;
-		const weekend = dow === 5 || dow === 6;
+		const weekday = weekdayIndex(night.night);
 		points.push({
 			night: night.night,
 			bedMinute,
 			asleepMinute,
 			wakeMinute,
 			midpointMinute,
-			weekend
+			weekend: weekday === 4 || weekday === 5
 		});
 	}
 
 	const bedMean = mean(points.map((p) => p.bedMinute));
 	const wakeMean = mean(points.map((p) => p.wakeMinute));
-	const regularities = nights
-		.map((n) => n.regularity)
-		.filter((v): v is number => v !== undefined && Number.isFinite(v));
-	const latencies = nights
-		.map((n) => n.asleepAfterSeconds)
-		.filter((v): v is number => v !== undefined && Number.isFinite(v));
-
 	const weekdayMid = points.filter((p) => !p.weekend).map((p) => p.midpointMinute);
 	const weekendMid = points.filter((p) => p.weekend).map((p) => p.midpointMinute);
 	const socialJetlagMin =
@@ -568,8 +528,6 @@ export function summarizeCircadian(
 		points,
 		meanBedtime: bedMean === null ? null : formatEveningMinute(bedMean),
 		meanWakeTime: wakeMean === null ? null : formatEveningMinute(wakeMean),
-		meanRegularity: mean(regularities),
-		meanLatencyMin: latencies.length === 0 ? null : (mean(latencies) ?? 0) / 60,
 		socialJetlagMin
 	};
 }
@@ -587,7 +545,7 @@ export interface SleepReadinessSummary {
 }
 
 /**
- * Bidirectional sleep -> training readiness: pairs every training day with the *preceding* night's
+ * Sleep -> training readiness: pairs every training day with the *preceding* night's
  * sleep (`dayNumber(training.day) - 1`). Compares sessions after well-rested nights (quality >= 75
  * and >= 6.5h asleep) against sessions after poor or short sleep.
  */
@@ -640,7 +598,7 @@ export interface WorkoutTimingBucket {
 }
 
 /**
- * Groups training days that also have a Sleep Cycle night with `wentToBed` by how many hours
+ * Groups training days that also have a Sleep Cycle night by how many hours
  * elapsed between the day's last workout ending and bedtime: `> 6h` (early), `3–6h` (evening),
  * or `< 3h` (late).
  */
@@ -656,7 +614,7 @@ export function workoutTimingImpact(
 	for (const record of records.values()) {
 		const end = record.training?.latestEndTime;
 		const night = record.night;
-		if (end === undefined || !night || night.wentToBed === undefined) continue;
+		if (end === undefined || !night) continue;
 		const gapHours = (night.wentToBed - end) / 3_600_000;
 		if (gapHours < 0 || gapHours > 20) continue;
 		if (gapHours >= 6) groups.early.push(night);
@@ -669,14 +627,11 @@ export function workoutTimingImpact(
 
 	return (['early', 'evening', 'late'] as const).map((band) => {
 		const list = groups[band];
-		const latencies = list
-			.map((n) => n.asleepAfterSeconds)
-			.filter((v): v is number => v !== undefined && Number.isFinite(v));
 		return {
 			band,
 			nights: list.length,
 			meanQuality: mean(list.map((n) => n.sleepQuality)),
-			meanLatencyMin: latencies.length === 0 ? null : (mean(latencies) ?? 0) / 60
+			meanLatencyMin: meanLatencyMin(list)
 		};
 	});
 }
@@ -770,15 +725,8 @@ export function workoutNights(
 	records: ReadonlyMap<string, DayRecord>,
 	timeZone: string
 ): WorkoutNightRow[] {
-	// en-CA formats dates as YYYY-MM-DD.
-	const format = new Intl.DateTimeFormat('en-CA', {
-		timeZone,
-		year: 'numeric',
-		month: '2-digit',
-		day: '2-digit'
-	});
 	return workouts.map((workout) => {
-		const day = format.format(workout.startTime);
+		const day = localDate(timeZone, workout.startTime);
 		const prevDay = dayFromNumber(dayNumber(day) - 1);
 		return {
 			workout,

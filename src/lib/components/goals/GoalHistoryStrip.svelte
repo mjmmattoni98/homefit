@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { weekdayIndex, type HistoryDay } from '#lib/daily-goals.js';
-	import { dayToDate } from '#lib/days.js';
+	import type { HistoryDay } from '#lib/daily-goals.js';
+	import { dayToDate, weekdayIndex } from '#lib/days.js';
 	import { formatDate } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { cn } from '#lib/utils.js';

@@ -1,9 +1,11 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import { dayFromNumber, dayNumber } from '#lib/days.js';
+import { dayFromNumber, dayNumber, localDate } from '#lib/days.js';
 import type { Database } from './db/types';
 import { healthDailySummary } from './db/schema';
 import { listGoogleSleepNights, listNights, type GoogleSleepNight, type SleepNight } from './sleep';
 import { listTrainingDays, listWorkouts, type TrainingDay, type WorkoutSummary } from './workouts';
+
+export { localDate };
 
 const RECENT_WORKOUTS = 6;
 const VITALS_TYPES = [
@@ -150,7 +152,6 @@ export async function loadDashboard(
 }
 
 const resolvedTimeZones = new Map<string, string>();
-const localDateFormatters = new Map<string, Intl.DateTimeFormat>();
 
 /** The canonical IANA time zone named by `value`, or UTC when it is missing or unknown. */
 export function resolveTimeZone(value: string | undefined): string {
@@ -165,28 +166,4 @@ export function resolveTimeZone(value: string | undefined): string {
 	} catch {
 		return 'UTC';
 	}
-}
-
-/** The calendar date in `timeZone` at `now`, `YYYY-MM-DD`. */
-export function localDate(timeZone: string, now: Date): string {
-	let formatter = localDateFormatters.get(timeZone);
-	if (formatter === undefined) {
-		formatter = new Intl.DateTimeFormat('en-US', {
-			timeZone,
-			year: 'numeric',
-			month: '2-digit',
-			day: '2-digit'
-		});
-		if (localDateFormatters.size < 1_000) localDateFormatters.set(timeZone, formatter);
-	}
-	const parts = formatter.formatToParts(now);
-	let year = '';
-	let month = '';
-	let day = '';
-	for (const part of parts) {
-		if (part.type === 'year') year = part.value;
-		else if (part.type === 'month') month = part.value;
-		else if (part.type === 'day') day = part.value;
-	}
-	return `${year}-${month}-${day}`;
 }

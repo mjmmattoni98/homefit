@@ -361,7 +361,11 @@
 			{/if}
 
 			{#if circadian !== null}
-				<CircadianSleepChart {circadian} />
+				<CircadianSleepChart
+					{circadian}
+					regularity={summary.regularity}
+					latencyMin={summary.latencyMin}
+				/>
 			{/if}
 		</div>
 	</section>

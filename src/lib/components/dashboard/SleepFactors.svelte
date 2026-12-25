@@ -8,13 +8,13 @@
 	let {
 		factors,
 		description,
-		target = 'quality',
+		target,
 		ontargetchange
 	}: {
 		factors: SleepFactor[];
 		description: string;
-		target?: SleepFactorTarget;
-		ontargetchange?: (next: SleepFactorTarget) => void;
+		target: SleepFactorTarget;
+		ontargetchange: (next: SleepFactorTarget) => void;
 	} = $props();
 
 	const targetLabels: Record<SleepFactorTarget, () => string> = {
@@ -26,10 +26,7 @@
 
 	const minScale = $derived(target === 'movements' ? 2 : 5);
 	const scale = $derived(
-		Math.max(
-			minScale,
-			...factors.map((factor) => Math.abs(factor.improvement ?? factor.difference ?? 0))
-		)
+		Math.max(minScale, ...factors.map((factor) => Math.abs(factor.improvement ?? 0)))
 	);
 	const COLUMNS = 'grid-cols-[minmax(0,1fr)_6rem_4rem] sm:grid-cols-[minmax(0,1fr)_10rem_4rem]';
 
@@ -43,8 +40,7 @@
 		if (factor.kind === 'heavy_training') return m.factor_heavy_training();
 		if (factor.kind === 'late_workout') return m.factor_late_workout();
 		if (factor.kind === 'away_city') return m.factor_away_generic();
-		if (factor.note === null || factor.kind === 'training') return m.factor_trained();
-		return factor.note;
+		return factor.note ?? m.factor_trained();
 	}
 
 	function factorMeta(factor: SleepFactor): string {
@@ -64,36 +60,30 @@
 	class="min-w-0 bg-night px-5 pt-6 pb-5 text-moon sm:px-7"
 	aria-labelledby="sleep-factors-title"
 >
-	<div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-		<div class="min-w-0">
-			<h2 id="sleep-factors-title" class="text-2xl">{m.factors_title()}</h2>
-			<p class="mt-2 text-sm text-moon-2">{description}</p>
-		</div>
-	</div>
+	<h2 id="sleep-factors-title" class="text-2xl">{m.factors_title()}</h2>
+	<p class="mt-2 text-sm text-moon-2">{description}</p>
 
-	{#if ontargetchange}
-		<ToggleGroup.Root
-			type="single"
-			bind:value={
-				() => target,
-				(next) => {
-					if (next) ontargetchange(next as SleepFactorTarget);
-				}
+	<ToggleGroup.Root
+		type="single"
+		bind:value={
+			() => target,
+			(next) => {
+				if (next) ontargetchange(next as SleepFactorTarget);
 			}
-			variant="outline"
-			aria-label={m.factor_target_label()}
-			class="mt-4 w-full border-night-rule data-[variant=outline]:shadow-none sm:w-auto"
-		>
-			{#each FACTOR_TARGETS as option (option)}
-				<ToggleGroup.Item
-					value={option}
-					class="h-8 flex-1 border-night-rule px-2.5 text-xs text-moon-2 hover:bg-night-2 hover:text-moon data-[state=on]:bg-night-2 data-[state=on]:text-moon sm:flex-none"
-				>
-					{targetLabels[option]()}
-				</ToggleGroup.Item>
-			{/each}
-		</ToggleGroup.Root>
-	{/if}
+		}
+		variant="outline"
+		aria-label={m.factor_target_label()}
+		class="mt-4 w-full border-night-rule data-[variant=outline]:shadow-none sm:w-auto"
+	>
+		{#each FACTOR_TARGETS as option (option)}
+			<ToggleGroup.Item
+				value={option}
+				class="h-8 flex-1 border-night-rule px-2.5 text-xs text-moon-2 hover:bg-night-2 hover:text-moon data-[state=on]:bg-night-2 data-[state=on]:text-moon sm:flex-none"
+			>
+				{targetLabels[option]()}
+			</ToggleGroup.Item>
+		{/each}
+	</ToggleGroup.Root>
 
 	<div
 		class={cn('mt-6 grid gap-3 border-b border-night-rule pb-2 text-sm text-moon-2', COLUMNS)}
@@ -106,8 +96,8 @@
 		<span class="text-right">{diffHeader}</span>
 	</div>
 	<ul class="divide-y divide-night-rule">
-		{#each factors as factor (factor.note ?? '__trained__')}
-			{@const dir = factor.improvement ?? factor.difference}
+		{#each factors as factor (`${factor.kind}:${factor.note}`)}
+			{@const dir = factor.improvement}
 			{@const width = ((Math.abs(dir ?? 0) / scale) * 50).toFixed(1)}
 			<li class={cn('grid items-center gap-3 py-3', COLUMNS)}>
 				<div class="min-w-0">

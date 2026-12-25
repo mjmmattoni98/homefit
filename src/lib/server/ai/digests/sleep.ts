@@ -71,13 +71,11 @@ export async function buildSleepDigest(
 					: {
 							meanBedtime: circadian.meanBedtime,
 							meanWakeTime: circadian.meanWakeTime,
-							meanRegularityPercent: round(circadian.meanRegularity),
-							meanLatencyMinutes: round(circadian.meanLatencyMin),
 							socialJetlagMinutes: round(circadian.socialJetlagMin)
 						},
 			factors: factors.slice(0, 10).map((factor) => ({
 				kind: factor.kind,
-				note: factor.kind === 'note' ? factor.note : null,
+				note: factor.note,
 				nightsWithFactor: factor.nights,
 				// A night that lists the same note twice counts twice, so this could fall below zero.
 				nightsWithoutFactor: Math.max(0, summary.nights.length - factor.nights),

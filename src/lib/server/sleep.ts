@@ -7,19 +7,23 @@ import { healthDataPoint, sleepRecord } from './db/schema';
 /** A night as the dashboard uses it: only the fields its statistics and charts read. */
 export interface SleepNight extends Pick<
 	ParsedSleepRecord,
-	'wokeUp' | 'sleepQuality' | 'timeInBedSeconds' | 'timeAsleepSeconds' | 'notes'
+	| 'wentToBed'
+	| 'wokeUp'
+	| 'sleepQuality'
+	| 'timeInBedSeconds'
+	| 'timeAsleepSeconds'
+	| 'asleepAfterSeconds'
+	| 'regularity'
+	| 'snoreTimeSeconds'
+	| 'city'
+	| 'movementsPerHour'
+	| 'notes'
 > {
 	/**
 	 * Local date (`YYYY-MM-DD`) of the evening the night began. Bedtimes before 5 AM belong to the
 	 * previous evening, so a late night still pairs with that day's workout.
 	 */
 	night: string;
-	wentToBed?: number;
-	asleepAfterSeconds?: number;
-	regularity?: number;
-	snoreTimeSeconds?: number;
-	movementsPerHour?: number;
-	city?: string;
 }
 
 /** Inclusive local dates (`YYYY-MM-DD`) of the evening a night began. */

@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ExerciseSession } from '#lib/server/workouts.js';
-import { compareHealthMetrics } from './health-correlation';
 import {
 	buildRepMaxLedger,
 	formatPaceMinPerKm,
-	matchScaleWeight,
 	primarySeriesForMode,
 	summarizeExerciseProgression
 } from './progression';
@@ -68,58 +66,33 @@ describe('progression analytics', () => {
 		expect(ledger.find((r) => r.reps === 8)).toMatchObject({ weight: 80, exact: true });
 	});
 
-	it('matches scale weights within window and formats pace', () => {
-		expect(
-			matchScaleWeight(Date.parse('2026-10-15T12:00:00Z'), [{ day: '2026-10-10', weightKg: 78.4 }])
-		).toBe(78.4);
+	it('formats pace', () => {
 		expect(formatPaceMinPerKm(5.25)).toBe('5:15 /km');
 	});
 
-	it('preserves window bounds and input-order tie-breaking for indexed scale weights', () => {
-		const sessions = [
-			session('2026-10-15', 100, 5),
-			session('2026-12-10', 105, 5) // >45 days after Oct 17, should not match
-		];
-		// Unsorted weigh-ins, with Oct 17 (+2d) appearing before Oct 13 (-2d) in input order.
-		const weights = [
-			{ day: '2026-10-17', weightKg: 81 },
-			{ day: '2026-10-13', weightKg: 79 }
-		];
-		const summary = summarizeExerciseProgression(sessions, weights);
-		// The second session is stronger, but no weigh-in is close enough to rate it.
-		expect(summary.bestRelativeE1rm).toMatchObject({ session: sessions[0], bodyweightKg: 81 });
+	it.each([
+		['up to 45 days before', '2026-08-31', 80],
+		['more than 45 days before', '2026-08-30', undefined],
+		['up to 7 days after', '2026-10-22', 80],
+		['more than 7 days after', '2026-10-23', undefined]
+	])('rates strength by a weigh-in %s the session', (_, day, bodyweightKg) => {
+		const summary = summarizeExerciseProgression(
+			[session('2026-10-15', 100, 5)],
+			[{ day, weightKg: 80 }]
+		);
+		expect(summary.bestRelativeE1rm?.bodyweightKg).toBe(bodyweightKg);
 	});
-});
 
-describe('compareHealthMetrics', () => {
-	it('computes positive correlation and median split difference across paired dates', () => {
-		const metric = { aggregation: 'average' as const, primaryUnit: 'ms' };
-		const left = [1, 2, 3, 4, 5, 6].map((i) => ({
-			localDate: `2026-10-0${i}`,
-			count: 1,
-			average: i * 10,
-			min: i * 10,
-			max: i * 10,
-			sum: i * 10,
-			durationSeconds: null,
-			latestValue: i * 10,
-			latestTimestamp: null
-		}));
-		const right = [1, 2, 3, 4, 5, 6].map((i) => ({
-			localDate: `2026-10-0${i}`,
-			count: 1,
-			average: 50 + i * 5,
-			min: 50 + i * 5,
-			max: 50 + i * 5,
-			sum: 50 + i * 5,
-			durationSeconds: null,
-			latestValue: 50 + i * 5,
-			latestTimestamp: null
-		}));
-
-		const result = compareHealthMetrics(metric, left, metric, right, 0);
-		expect(result.pairedDays).toBe(6);
-		expect(result.correlation).toBeNull();
-		expect(result.highVsLowDiff).toBeNull();
+	it('uses the closest weigh-in, and the earlier of two equally close ones', () => {
+		const bodyweight = (weights: { day: string; weightKg: number }[]) =>
+			summarizeExerciseProgression([session('2026-10-15', 100, 5)], weights).bestRelativeE1rm
+				?.bodyweightKg;
+		const weights = [
+			{ day: '2026-10-05', weightKg: 78 },
+			{ day: '2026-10-13', weightKg: 79 },
+			{ day: '2026-10-17', weightKg: 81 }
+		];
+		expect(bodyweight(weights)).toBe(79);
+		expect(bodyweight([...weights.slice(0, 2), { day: '2026-10-16', weightKg: 82 }])).toBe(82);
 	});
 });

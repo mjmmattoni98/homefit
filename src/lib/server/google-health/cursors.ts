@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Executor } from '../db/types';
 import { googleHealthConnection, googleHealthSyncCursor } from '../db/schema';
+import { utcDate } from './civil-date';
 import { canonicalPhysicalCoverageKey } from './normalize';
 import { METRIC_DEFINITIONS, type MetricDefinition } from './registry';
 import type { SyncTrigger } from './types';
@@ -27,10 +28,6 @@ function civilTimestamp(timestamp: number): string {
 	return `${new Date(timestamp).toISOString().slice(0, 19)}.000000000`;
 }
 
-function civilDate(timestamp: number): string {
-	return new Date(timestamp).toISOString().slice(0, 10);
-}
-
 /** The overlapping window re-read by manual and daily reconciliation, or `null` if unbounded. */
 export function reconciliationWindow(
 	definition: MetricDefinition,
@@ -39,8 +36,8 @@ export function reconciliationWindow(
 	if (!Number.isFinite(anchorMs)) throw new Error('Invalid reconciliation anchor');
 	if (definition.recordKind === 'daily' || definition.readMode === 'dailyRollUp') {
 		return {
-			start: civilDate(anchorMs - (RECONCILIATION_OVERLAP_DAYS - 1) * DAY_MS),
-			end: civilDate(anchorMs + DAY_MS)
+			start: utcDate(anchorMs - (RECONCILIATION_OVERLAP_DAYS - 1) * DAY_MS),
+			end: utcDate(anchorMs + DAY_MS)
 		};
 	}
 	const startMs = anchorMs - RECONCILIATION_OVERLAP_DAYS * DAY_MS;
@@ -53,7 +50,8 @@ export function reconciliationWindow(
 	return null;
 }
 
-function mergeWindows(left: SyncWindow, right: SyncWindow): SyncWindow {
+/** The smallest window covering both. */
+export function mergeWindows(left: SyncWindow, right: SyncWindow): SyncWindow {
 	return {
 		start: left.start < right.start ? left.start : right.start,
 		end: left.end > right.end ? left.end : right.end
@@ -72,6 +70,7 @@ export function grantedDefinitions(grantedScopes: readonly string[]): MetricDefi
 export async function initializeBackfillCursors(tx: Executor, owner: CursorOwner): Promise<number> {
 	const definitions = grantedDefinitions(owner.grantedScopes);
 	if (definitions.length === 0) return 0;
+	const fresh = freshCursor(owner, null, 'oauth');
 	await tx
 		.insert(googleHealthSyncCursor)
 		.values(
@@ -79,9 +78,7 @@ export async function initializeBackfillCursors(tx: Executor, owner: CursorOwner
 				connectionId: owner.connectionId,
 				dataType: definition.dataType,
 				mode: 'backfill' as const,
-				status: 'queued' as const,
-				generation: owner.generation,
-				trigger: 'oauth' as const
+				...fresh
 			}))
 		)
 		.onConflictDoUpdate({
@@ -90,24 +87,7 @@ export async function initializeBackfillCursors(tx: Executor, owner: CursorOwner
 				googleHealthSyncCursor.dataType,
 				googleHealthSyncCursor.mode
 			],
-			set: {
-				status: 'queued',
-				generation: owner.generation,
-				trigger: 'oauth',
-				pageToken: null,
-				windowStart: null,
-				windowEnd: null,
-				pendingWindowStart: null,
-				pendingWindowEnd: null,
-				pendingUnbounded: false,
-				pendingTrigger: null,
-				activeEpoch: null,
-				hadMalformed: false,
-				attempt: 0,
-				nextAttemptAt: null,
-				claimId: null,
-				claimExpiresAt: null
-			}
+			set: fresh
 		});
 	return definitions.length;
 }
@@ -122,11 +102,7 @@ function isMidUnit(cursor: Cursor): boolean {
 	);
 }
 
-function freshIncrementalCursor(
-	owner: CursorOwner,
-	requested: SyncWindow | null,
-	trigger: SyncTrigger
-) {
+function freshCursor(owner: CursorOwner, requested: SyncWindow | null, trigger: SyncTrigger) {
 	return {
 		status: 'queued' as const,
 		generation: owner.generation,
@@ -153,7 +129,7 @@ function incrementalCursorUpdate(
 	requested: SyncWindow | null,
 	trigger: SyncTrigger
 ) {
-	const fresh = freshIncrementalCursor(owner, requested, trigger);
+	const fresh = freshCursor(owner, requested, trigger);
 	if (existing.generation !== owner.generation) return fresh;
 	if (isMidUnit(existing)) {
 		const unbounded = requested === null || existing.pendingUnbounded;
@@ -216,7 +192,7 @@ export async function queueIncrementalWindow(
 			connectionId: owner.connectionId,
 			dataType,
 			mode: 'incremental',
-			...freshIncrementalCursor(owner, requested, trigger)
+			...freshCursor(owner, requested, trigger)
 		});
 		return;
 	}
@@ -237,48 +213,9 @@ export async function queueReconciliation(
 	anchorMs: number
 ): Promise<number> {
 	const definitions = grantedDefinitions(owner.grantedScopes);
-	if (definitions.length > 0) {
-		const dataTypes = definitions.map((definition) => definition.dataType);
-		const existingRows = await tx
-			.select()
-			.from(googleHealthSyncCursor)
-			.where(
-				and(
-					eq(googleHealthSyncCursor.connectionId, owner.connectionId),
-					eq(googleHealthSyncCursor.mode, 'incremental'),
-					inArray(googleHealthSyncCursor.dataType, dataTypes)
-				)
-			)
-			.for('update');
-		const existingByType = new Map(existingRows.map((row) => [row.dataType, row]));
-		const inserts: (typeof googleHealthSyncCursor.$inferInsert)[] = [];
-		const updates: { id: string; set: ReturnType<typeof incrementalCursorUpdate> }[] = [];
-		for (const definition of definitions) {
-			const requested = reconciliationWindow(definition, anchorMs);
-			const existing = existingByType.get(definition.dataType);
-			if (existing === undefined) {
-				inserts.push({
-					connectionId: owner.connectionId,
-					dataType: definition.dataType,
-					mode: 'incremental',
-					...freshIncrementalCursor(owner, requested, trigger)
-				});
-			} else {
-				updates.push({
-					id: existing.id,
-					set: incrementalCursorUpdate(existing, owner, requested, trigger)
-				});
-			}
-		}
-		if (inserts.length > 0) {
-			await tx.insert(googleHealthSyncCursor).values(inserts);
-		}
-		for (const update of updates) {
-			await tx
-				.update(googleHealthSyncCursor)
-				.set(update.set)
-				.where(eq(googleHealthSyncCursor.id, update.id));
-		}
+	for (const definition of definitions) {
+		const requested = reconciliationWindow(definition, anchorMs);
+		await queueIncrementalWindow(tx, owner, definition.dataType, requested, trigger);
 	}
 	const revived = await tx
 		.update(googleHealthSyncCursor)

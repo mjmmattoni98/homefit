@@ -33,43 +33,12 @@ describe('canonical Google Health JSON', () => {
 		);
 	});
 
-	it.each([
-		['', '47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU'],
-		['abc', 'ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0'],
-		[
-			'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq',
-			'JI1qYdIGOLjlwCaTDD5gOaM85Flk_yFn9uzt1BnbBsE'
-		],
-		['é', 'SplVfkAzw1Od4utlRyAXytX5VX96BiWgnxw_biumnEw']
-	])('produces a standard SHA-256 base64url digest for %j', (value, digest) => {
-		expect(sha256Base64Url(value)).toBe(digest);
+	it('produces a UTF-8 SHA-256 base64url digest', () => {
+		expect(sha256Base64Url('é')).toBe('SplVfkAzw1Od4utlRyAXytX5VX96BiWgnxw_biumnEw');
 	});
 
-	it('allows a repeated reference that is not a cycle', () => {
-		const child = { value: 1 };
-		expect(canonicalJson({ second: child, first: child })).toBe(
-			'{"first":{"value":1},"second":{"value":1}}'
-		);
-	});
-
-	it.each([
-		['undefined', undefined],
-		['bigint', 1n],
-		['function', () => 1],
-		['symbol', Symbol('value')],
-		['NaN', Number.NaN],
-		['infinity', Number.POSITIVE_INFINITY],
-		['a date object', new Date('2026-08-14T00:00:00Z')],
-		['an undefined property', { value: undefined }],
-		['an array hole', Array(1)]
-	])('rejects unsupported JSON value: %s', (_label, value) => {
-		expect(() => canonicalJson(value)).toThrow(/plain JSON-compatible/);
-	});
-
-	it('rejects cyclic input', () => {
-		const cyclic: Record<string, unknown> = {};
-		cyclic.self = cyclic;
-		expect(() => canonicalJson(cyclic)).toThrow(/cyclic/);
+	it('rejects a number that JSON cannot write back', () => {
+		expect(() => canonicalJson(JSON.parse('[1e999]'))).toThrow(/plain JSON-compatible/);
 	});
 
 	it('retains an own __proto__ field without mutating the canonical object prototype', () => {

@@ -1,6 +1,7 @@
 import { googleHealthConfig } from '#lib/server/config.js';
 import { db } from '#lib/server/db/index.js';
 import { failureLabel } from '#lib/server/google-health/api-client.js';
+import { isPlainObject } from '#lib/server/google-health/types.js';
 import {
 	MAX_WEBHOOK_SIGNATURE_LENGTH,
 	acceptDelivery,
@@ -9,10 +10,6 @@ import {
 } from '#lib/server/google-health/webhook.js';
 import { requestWebhookProcessing } from '#lib/server/jobs.js';
 import type { RequestHandler } from './$types';
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-	return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 /**
  * Receives Google Health notifications. Requests are authenticated with the configured

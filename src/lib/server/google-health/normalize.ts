@@ -1,15 +1,13 @@
 import { createHash } from 'node:crypto';
+import { isCivilDate, utcDate } from './civil-date';
 import type { MetricDefinition } from './registry';
-import type { NormalizedHealthPoint } from './types';
+import { isPlainObject, type NormalizedHealthPoint, type PlainObject } from './types';
 
 const MAX_PAYLOAD_BYTES = 750 * 1024;
 const MAX_JSON_DEPTH = 128;
 const MAX_METADATA_LENGTH = 512;
 const ALL_SOURCES_FAMILY = 'users/me/dataSourceFamilies/all-sources';
 const textEncoder = new TextEncoder();
-
-type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
-type PlainObject = Record<string, unknown>;
 
 type RecordIdentity =
 	| { kind: 'named'; name: string }
@@ -60,82 +58,29 @@ interface OrderedTime {
 	readonly subMillisecondNanos: number;
 }
 
-function isPlainObject(value: unknown): value is PlainObject {
-	if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-		return false;
-	}
-
-	const prototype = Object.getPrototypeOf(value);
-	return prototype === Object.prototype || prototype === null;
-}
-
 function invalidJson(message: string): Error {
 	return new Error(
 		`Google Health payload must contain only plain JSON-compatible values: ${message}`
 	);
 }
 
-function toCanonicalJsonValue(
-	value: unknown,
-	ancestors: WeakSet<object>,
-	depth: number
-): JsonValue {
-	if (depth > MAX_JSON_DEPTH) {
-		throw invalidJson(`nesting exceeds ${MAX_JSON_DEPTH} levels`);
+function sortKeys(value: unknown, depth: number): unknown {
+	if (depth > MAX_JSON_DEPTH) throw invalidJson(`nesting exceeds ${MAX_JSON_DEPTH} levels`);
+	// JSON.parse reads 1e999 as Infinity, which JSON.stringify would turn into null.
+	if (typeof value === 'number' && !Number.isFinite(value)) {
+		throw invalidJson('numbers must be finite');
 	}
-
-	if (value === null || typeof value === 'string' || typeof value === 'boolean') {
-		return value;
-	}
-
-	if (typeof value === 'number') {
-		if (!Number.isFinite(value)) {
-			throw invalidJson('numbers must be finite');
-		}
-		return Object.is(value, -0) ? 0 : value;
-	}
-
-	if (typeof value !== 'object') {
-		throw invalidJson(`unsupported ${typeof value} value`);
-	}
-
-	if (ancestors.has(value)) {
-		throw invalidJson('cyclic input is not supported');
-	}
-
-	ancestors.add(value);
-	try {
-		if (Array.isArray(value)) {
-			const keys = Object.keys(value);
-			if (
-				keys.length !== value.length ||
-				keys.some((key, index) => key !== String(index)) ||
-				Object.getOwnPropertySymbols(value).length > 0
-			) {
-				throw invalidJson('arrays cannot contain holes or extra properties');
-			}
-			return value.map((item) => toCanonicalJsonValue(item, ancestors, depth + 1));
-		}
-
-		if (!isPlainObject(value)) {
-			throw invalidJson('objects cannot have a custom prototype');
-		}
-		if (Object.getOwnPropertySymbols(value).length > 0) {
-			throw invalidJson('symbol properties are not supported');
-		}
-
-		const result = Object.create(null) as { [key: string]: JsonValue };
-		for (const key of Object.keys(value).sort()) {
-			result[key] = toCanonicalJsonValue(value[key], ancestors, depth + 1);
-		}
-		return result;
-	} finally {
-		ancestors.delete(value);
-	}
+	if (Array.isArray(value)) return value.map((item) => sortKeys(item, depth + 1));
+	if (!isPlainObject(value)) return value;
+	// Without a prototype, a key named __proto__ is an ordinary property.
+	const result = Object.create(null) as PlainObject;
+	for (const key of Object.keys(value).sort()) result[key] = sortKeys(value[key], depth + 1);
+	return result;
 }
 
+/** Serializes parsed JSON with sorted keys. Stored digests and record keys depend on this text. */
 export function canonicalJson(value: unknown): string {
-	return JSON.stringify(toCanonicalJsonValue(value, new WeakSet(), 0));
+	return JSON.stringify(sortKeys(value, 0));
 }
 
 export function sha256Base64Url(value: string): string {
@@ -164,19 +109,12 @@ function pad(value: number, length = 2): string {
 	return String(value).padStart(length, '0');
 }
 
-function validDate(year: number, month: number, day: number): boolean {
-	if (!Number.isInteger(year) || year < 1 || year > 9999) return false;
-	if (!Number.isInteger(month) || month < 1 || month > 12) return false;
-	if (!Number.isInteger(day) || day < 1 || day > 31) return false;
-	const date = new Date(0);
-	date.setUTCHours(0, 0, 0, 0);
-	date.setUTCFullYear(year, month - 1, day);
-	return (
-		date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-	);
+function fractionText(nanos: number): string {
+	return nanos === 0 ? '' : `.${pad(nanos, 9).replace(/0+$/, '')}`;
 }
 
-function civilEpoch(
+/** A civil time, or undefined when a part is out of range. Its `iso` is part of record keys. */
+function civilFromParts(
 	year: number,
 	month: number,
 	day: number,
@@ -184,11 +122,26 @@ function civilEpoch(
 	minutes: number,
 	seconds: number,
 	nanos: number
-): number {
-	const date = new Date(0);
-	date.setUTCHours(hours, minutes, seconds, Math.floor(nanos / 1_000_000));
-	date.setUTCFullYear(year, month - 1, day);
-	return date.getTime();
+): CivilDateTime | undefined {
+	const within = (value: number, maximum: number) =>
+		Number.isInteger(value) && value >= 0 && value <= maximum;
+	if (
+		!isCivilDate(year, month, day) ||
+		!within(hours, 23) ||
+		!within(minutes, 59) ||
+		!within(seconds, 59) ||
+		!within(nanos, 999_999_999)
+	) {
+		return undefined;
+	}
+	const localDate = `${pad(year, 4)}-${pad(month)}-${pad(day)}`;
+	const wholeSeconds = `${localDate}T${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+	return {
+		iso: `${wholeSeconds}${fractionText(nanos)}`,
+		localDate,
+		epochMs: Date.parse(`${wholeSeconds}Z`) + Math.floor(nanos / 1_000_000),
+		subMillisecondNanos: nanos % 1_000_000
+	};
 }
 
 function parseTimestamp(value: unknown): PhysicalTimestamp | undefined {
@@ -199,17 +152,10 @@ function parseTimestamp(value: unknown): PhysicalTimestamp | undefined {
 		);
 	if (match === null) return undefined;
 
-	const [, yearText, monthText, dayText, hoursText, minutesText, secondsText, fraction, zone] =
-		match;
-	const year = Number(yearText);
-	const month = Number(monthText);
-	const day = Number(dayText);
-	const hours = Number(hoursText);
-	const minutes = Number(minutesText);
-	const seconds = Number(secondsText);
-	if (!validDate(year, month, day) || hours > 23 || minutes > 59 || seconds > 59) {
-		return undefined;
-	}
+	const [year, month, day, hours, minutes, seconds] = match.slice(1, 7).map(Number);
+	const zone = match[8];
+	const local = civilFromParts(year, month, day, hours, minutes, seconds, 0);
+	if (local === undefined) return undefined;
 
 	let offsetSeconds = 0;
 	if (zone !== 'Z') {
@@ -220,15 +166,13 @@ function parseTimestamp(value: unknown): PhysicalTimestamp | undefined {
 		offsetSeconds = direction * (offsetHours * 60 + offsetMinutes) * 60;
 	}
 
-	const nanos = Number((fraction ?? '').padEnd(9, '0'));
-	const wholeSecondEpoch =
-		civilEpoch(year, month, day, hours, minutes, seconds, 0) - offsetSeconds * 1000;
-	const utcDate = new Date(wholeSecondEpoch);
-	if (utcDate.getUTCFullYear() < 1 || utcDate.getUTCFullYear() > 9999) return undefined;
-	const utcSecond = utcDate.toISOString().slice(0, 19);
-	const canonicalFraction = nanos === 0 ? '' : `.${pad(nanos, 9).replace(/0+$/, '')}`;
+	const nanos = Number((match[7] ?? '').padEnd(9, '0'));
+	const wholeSecondEpoch = local.epochMs - offsetSeconds * 1000;
+	const utc = new Date(wholeSecondEpoch);
+	if (utc.getUTCFullYear() < 1 || utc.getUTCFullYear() > 9999) return undefined;
+	const utcSecond = utc.toISOString().slice(0, 19);
 	return {
-		identity: `${utcSecond}${canonicalFraction}Z`,
+		identity: `${utcSecond}${fractionText(nanos)}Z`,
 		sortKey: `${utcSecond}.${pad(nanos, 9)}Z`,
 		epochMs: wholeSecondEpoch + Math.floor(nanos / 1_000_000),
 		subMillisecondNanos: nanos % 1_000_000
@@ -241,38 +185,16 @@ function parseCivilString(value: string): CivilDateTime | undefined {
 	);
 	if (match === null) return undefined;
 
-	const [, yearText, monthText, dayText, hoursText, minutesText, secondsText, nanosText] = match;
-	const year = Number(yearText);
-	const month = Number(monthText);
-	const day = Number(dayText);
-	const hours = Number(hoursText ?? 0);
-	const minutes = Number(minutesText ?? 0);
-	const seconds = Number(secondsText ?? 0);
-	const nanos = Number((nanosText ?? '').padEnd(9, '0'));
-	if (
-		!validDate(year, month, day) ||
-		!Number.isInteger(hours) ||
-		hours < 0 ||
-		hours > 23 ||
-		!Number.isInteger(minutes) ||
-		minutes < 0 ||
-		minutes > 59 ||
-		!Number.isInteger(seconds) ||
-		seconds < 0 ||
-		seconds > 59
-	) {
-		return undefined;
-	}
+	const [year, month, day, hours, minutes, seconds] = match
+		.slice(1, 7)
+		.map((part) => Number(part ?? 0));
+	const nanos = Number((match[7] ?? '').padEnd(9, '0'));
+	return civilFromParts(year, month, day, hours, minutes, seconds, nanos);
+}
 
-	const localDate = `${pad(year, 4)}-${pad(month)}-${pad(day)}`;
-	const time = `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
-	const fraction = nanos === 0 ? '' : `.${pad(nanos, 9).replace(/0+$/, '')}`;
-	return {
-		iso: `${localDate}T${time}${fraction}`,
-		localDate,
-		epochMs: civilEpoch(year, month, day, hours, minutes, seconds, nanos),
-		subMillisecondNanos: nanos % 1_000_000
-	};
+/** Whether the text is a date or date-time without a zone, as civil filters expect. */
+export function isCivilTime(value: string): boolean {
+	return parseCivilString(value) !== undefined;
 }
 
 function parseCivilDateTime(value: unknown): CivilDateTime | undefined {
@@ -288,42 +210,25 @@ function parseCivilDateTime(value: unknown): CivilDateTime | undefined {
 	if (!isPlainObject(date)) return undefined;
 
 	const { year, month, day } = date;
-	const time = value.time;
-	if (time !== undefined && !isPlainObject(time)) return undefined;
-	const hours = isPlainObject(time) && typeof time.hours === 'number' ? time.hours : 0;
-	const minutes = isPlainObject(time) && typeof time.minutes === 'number' ? time.minutes : 0;
-	const seconds = isPlainObject(time) && typeof time.seconds === 'number' ? time.seconds : 0;
-	const nanos = isPlainObject(time) && typeof time.nanos === 'number' ? time.nanos : 0;
+	const { time } = value;
 	if (
 		typeof year !== 'number' ||
 		typeof month !== 'number' ||
 		typeof day !== 'number' ||
-		!validDate(year, month, day) ||
-		!Number.isInteger(hours) ||
-		hours < 0 ||
-		hours > 23 ||
-		!Number.isInteger(minutes) ||
-		minutes < 0 ||
-		minutes > 59 ||
-		!Number.isInteger(seconds) ||
-		seconds < 0 ||
-		seconds > 59 ||
-		!Number.isInteger(nanos) ||
-		nanos < 0 ||
-		nanos > 999_999_999
+		(time !== undefined && !isPlainObject(time))
 	) {
 		return undefined;
 	}
-
-	const localDate = `${pad(year, 4)}-${pad(month)}-${pad(day)}`;
-	const timeText = `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
-	const fraction = nanos === 0 ? '' : `.${pad(nanos, 9).replace(/0+$/, '')}`;
-	return {
-		iso: `${localDate}T${timeText}${fraction}`,
-		localDate,
-		epochMs: civilEpoch(year, month, day, hours, minutes, seconds, nanos),
-		subMillisecondNanos: nanos % 1_000_000
-	};
+	const part = (name: string) => (typeof time?.[name] === 'number' ? time[name] : 0);
+	return civilFromParts(
+		year,
+		month,
+		day,
+		part('hours'),
+		part('minutes'),
+		part('seconds'),
+		part('nanos')
+	);
 }
 
 function parseDateOnly(value: unknown): CivilDateTime | undefined {
@@ -342,10 +247,6 @@ function parseUtcOffset(value: unknown): number | undefined {
 	return Number.isFinite(seconds) && Math.abs(seconds) <= 86_400 ? seconds : undefined;
 }
 
-function localDateFromEpoch(timestamp: number, offsetSeconds = 0): string {
-	return new Date(timestamp + offsetSeconds * 1000).toISOString().slice(0, 10);
-}
-
 function normalizeInstant(
 	physicalValue: unknown,
 	civilValue: unknown,
@@ -360,7 +261,7 @@ function normalizeInstant(
 			subMillisecondNanos: physicalTimestamp.subMillisecondNanos,
 			localDate:
 				civil?.localDate ??
-				localDateFromEpoch(physicalTimestamp.epochMs, parseUtcOffset(offsetValue) ?? 0)
+				utcDate(physicalTimestamp.epochMs + (parseUtcOffset(offsetValue) ?? 0) * 1000)
 		};
 	}
 	if (civil !== undefined) {

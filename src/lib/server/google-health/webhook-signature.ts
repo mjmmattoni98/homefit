@@ -1,3 +1,5 @@
+import { isPlainObject } from './types';
+
 const TINK_PREFIX_LENGTH = 5;
 const TINK_PREFIX = 0x01;
 const ECDSA_PUBLIC_KEY_TYPE_URL = 'type.googleapis.com/google.crypto.tink.EcdsaPublicKey';
@@ -5,34 +7,20 @@ const MAX_SIGNATURE_BYTES = 512;
 const MAX_KEYSET_KEYS = 64;
 const MAX_PUBLIC_KEY_PROTO_BYTES = 16 * 1024;
 
-type PlainObject = Record<string, unknown>;
-
-function isPlainObject(value: unknown): value is PlainObject {
-	return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function decodeBase64(value: string, maximumBytes: number): Uint8Array | null {
 	if (
 		value.length === 0 ||
 		value.length > Math.ceil((maximumBytes * 4) / 3) + 4 ||
-		value.length % 4 === 1 ||
 		!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
 	) {
 		return null;
 	}
-	try {
-		const binary = atob(value);
-		if (binary.length > maximumBytes) return null;
-		return Uint8Array.from(binary, (character) => character.charCodeAt(0));
-	} catch {
-		return null;
-	}
+	const bytes = Buffer.from(value, 'base64');
+	return bytes.byteLength > maximumBytes ? null : bytes;
 }
 
 function encodeBase64Url(value: Uint8Array): string {
-	let binary = '';
-	for (const byte of value) binary += String.fromCharCode(byte);
-	return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+	return Buffer.from(value).toString('base64url');
 }
 
 function readVarint(bytes: Uint8Array, start: number): { value: number; next: number } | null {

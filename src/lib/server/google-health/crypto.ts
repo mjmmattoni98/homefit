@@ -26,46 +26,17 @@ export interface RotatedRefreshTokenEnvelope {
 	reencrypted: boolean;
 }
 
-function bytesToBinary(bytes: Uint8Array): string {
-	let binary = '';
-	for (const byte of bytes) {
-		binary += String.fromCharCode(byte);
-	}
-	return binary;
-}
-
-function binaryToBytes(binary: string): Uint8Array<ArrayBuffer> {
-	const bytes = new Uint8Array(binary.length);
-	for (let index = 0; index < binary.length; index += 1) {
-		bytes[index] = binary.charCodeAt(index);
-	}
-	return bytes;
-}
-
 function encodeBase64Url(bytes: Uint8Array): string {
-	return btoa(bytesToBinary(bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+	return Buffer.from(bytes).toString('base64url');
 }
 
+// Buffer skips what it cannot decode, so only text that encodes back to itself is accepted.
 function decodeBase64Url(value: string): Uint8Array<ArrayBuffer> {
-	if (value.length === 0 || !/^[A-Za-z0-9_-]+$/.test(value)) {
+	const decoded = Buffer.from(value, 'base64url');
+	if (!/^[A-Za-z0-9_-]+$/.test(value) || encodeBase64Url(decoded) !== value) {
 		throw new Error('Invalid token envelope encoding');
 	}
-
-	const standard = value.replaceAll('-', '+').replaceAll('_', '/');
-	const paddingLength = (4 - (standard.length % 4)) % 4;
-	if (paddingLength === 3) {
-		throw new Error('Invalid token envelope encoding');
-	}
-
-	try {
-		const decoded = binaryToBytes(atob(`${standard}${'='.repeat(paddingLength)}`));
-		if (encodeBase64Url(decoded) !== value) {
-			throw new Error('Invalid token envelope encoding');
-		}
-		return decoded;
-	} catch {
-		throw new Error('Invalid token envelope encoding');
-	}
+	return decoded;
 }
 
 function decodeEncryptionKey(encodedKey: string): Uint8Array<ArrayBuffer> {
@@ -75,21 +46,13 @@ function decodeEncryptionKey(encodedKey: string): Uint8Array<ArrayBuffer> {
 	) {
 		throw new Error('Token encryption keys must be valid base64');
 	}
-
-	let decoded: Uint8Array<ArrayBuffer>;
-	try {
-		decoded = binaryToBytes(atob(encodedKey));
-	} catch {
-		throw new Error('Token encryption keys must be valid base64');
-	}
-
+	const decoded = Buffer.from(encodedKey, 'base64');
 	if (decoded.byteLength !== AES_KEY_BYTES) {
 		throw new Error('Token encryption keys must decode to exactly 32 bytes');
 	}
-	if (btoa(bytesToBinary(decoded)) !== encodedKey) {
+	if (decoded.toString('base64') !== encodedKey) {
 		throw new Error('Token encryption keys must be canonical base64');
 	}
-
 	return decoded;
 }
 
@@ -143,29 +106,12 @@ export function createTokenKeyring(
 	return Object.freeze({ activeKey, activeVersion, previousKeys });
 }
 
-function validateKeyring(keyring: TokenKeyring): void {
-	assertKeyVersion(keyring.activeVersion);
-	decodeEncryptionKey(keyring.activeKey);
-	if (Object.hasOwn(keyring.previousKeys, keyring.activeVersion)) {
-		throw new Error('Previous token keys must not redefine the active version');
-	}
-	for (const [version, encodedKey] of Object.entries(keyring.previousKeys)) {
-		assertKeyVersion(version);
-		decodeEncryptionKey(encodedKey);
-	}
-}
-
 function selectEnvelopeKey(envelope: EncryptedTokenEnvelope, keyring: TokenKeyring): string {
-	validateKeyring(keyring);
-	if (envelope.tokenKeyVersion === keyring.activeVersion) {
-		return keyring.activeKey;
-	}
-
+	if (envelope.tokenKeyVersion === keyring.activeVersion) return keyring.activeKey;
 	if (!Object.hasOwn(keyring.previousKeys, envelope.tokenKeyVersion)) {
 		throw new Error('Unknown token key version');
 	}
-	const previousKey = keyring.previousKeys[envelope.tokenKeyVersion];
-	return previousKey;
+	return keyring.previousKeys[envelope.tokenKeyVersion];
 }
 
 async function importAesKey(encodedKey: string, usage: KeyUsage): Promise<CryptoKey> {
@@ -175,9 +121,6 @@ async function importAesKey(encodedKey: string, usage: KeyUsage): Promise<Crypto
 }
 
 function tokenAdditionalData(userId: string, keyVersion: string): Uint8Array<ArrayBuffer> {
-	if (userId.length === 0) {
-		throw new Error('Token owner must be provided');
-	}
 	return new TextEncoder().encode(`${userId}:${keyVersion}`);
 }
 
@@ -187,11 +130,6 @@ export async function encryptRefreshToken(
 	encodedKey: string,
 	keyVersion: string
 ): Promise<EncryptedTokenEnvelope> {
-	if (refreshToken.length === 0) {
-		throw new Error('Refresh token must be provided');
-	}
-	assertKeyVersion(keyVersion);
-
 	const nonce = crypto.getRandomValues(new Uint8Array(AES_GCM_NONCE_BYTES));
 	const key = await importAesKey(encodedKey, 'encrypt');
 	const encryptedWithTag = new Uint8Array(

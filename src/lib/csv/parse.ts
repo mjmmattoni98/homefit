@@ -75,7 +75,8 @@ export function emptyToUndefined(value: string | undefined): string | undefined 
 /** Parses a number, returning undefined for empty/invalid values. */
 export function toNumber(value = ''): number | undefined {
 	if (isBlank(value)) return undefined;
-	const n = Number(value.trim().replace(',', '.'));
+	// Adding 0 turns -0 into the 0 that the database stores.
+	const n = Number(value.trim().replace(',', '.')) + 0;
 	return Number.isFinite(n) ? n : undefined;
 }
 

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadDashboard, loadSleepWindow, localDate, resolveTimeZone } from './dashboard';
 import { importSleepRecords } from './sleep';
 import { createTestDatabase, createUser, type TestDatabase } from './testing/database';
+import { night } from './testing/sleep';
 import { importWorkouts } from './workouts';
 
 let database: TestDatabase;
@@ -47,17 +48,7 @@ describe('loadDashboard', () => {
 			}
 		]);
 		await importSleepRecords(db, userId, [
-			{
-				wentToBed: Date.UTC(2026, 9, 26, 23, 45),
-				wokeUp: Date.UTC(2026, 9, 27, 6),
-				sleepQuality: 80,
-				timeInBedSeconds: 7 * 3600,
-				timeAsleepSeconds: 6 * 3600,
-				asleepAfterSeconds: 600,
-				didSnore: false,
-				snoreTimeSeconds: 0,
-				notes: []
-			}
+			night(Date.UTC(2026, 9, 27, 6), { wentToBed: Date.UTC(2026, 9, 26, 23, 45) })
 		]);
 
 		const dashboard = await loadDashboard(
@@ -85,28 +76,8 @@ describe('loadSleepWindow', () => {
 		const userId = await createUser(db);
 		const now = new Date(Date.UTC(2026, 9, 20, 12));
 		await importSleepRecords(db, userId, [
-			{
-				wentToBed: Date.UTC(2026, 9, 1, 22),
-				wokeUp: Date.UTC(2026, 9, 2, 6),
-				sleepQuality: 70,
-				timeInBedSeconds: 8 * 3600,
-				timeAsleepSeconds: 7 * 3600,
-				asleepAfterSeconds: 600,
-				didSnore: false,
-				snoreTimeSeconds: 0,
-				notes: []
-			},
-			{
-				wentToBed: Date.UTC(2026, 9, 19, 22),
-				wokeUp: Date.UTC(2026, 9, 20, 6),
-				sleepQuality: 90,
-				timeInBedSeconds: 8 * 3600,
-				timeAsleepSeconds: 7 * 3600,
-				asleepAfterSeconds: 600,
-				didSnore: false,
-				snoreTimeSeconds: 0,
-				notes: []
-			}
+			night(Date.UTC(2026, 9, 2, 6)),
+			night(Date.UTC(2026, 9, 20, 6))
 		]);
 
 		const sleepWindow = await loadSleepWindow(db, userId, 'UTC', 7, now);

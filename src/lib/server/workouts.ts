@@ -1,27 +1,9 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { ParsedWorkout } from '#lib/csv/hevy-schema.js';
 import type { Database } from './db/types';
-import { user, workout, workoutSet } from './db/schema';
+import { workout, workoutSet } from './db/schema';
 
-export interface WorkoutSetInput {
-	exerciseTitle: string;
-	setIndex: number;
-	setType: string;
-	weightKg?: number;
-	reps?: number;
-	distanceKm?: number;
-	durationSeconds?: number;
-	rpe?: number;
-	supersetId?: string;
-	exerciseNotes?: string;
-}
-
-export interface WorkoutInput {
-	title: string;
-	startTime: number;
-	endTime: number;
-	description?: string;
-	sets: WorkoutSetInput[];
-}
+type ParsedSet = ParsedWorkout['sets'][number];
 
 export class AmbiguousWorkoutError extends Error {}
 
@@ -90,23 +72,21 @@ export interface WorkoutDetail {
 	exercises: {
 		exerciseTitle: string;
 		notes?: string;
-		sets: Omit<WorkoutSetInput, 'exerciseTitle' | 'exerciseNotes'>[];
+		sets: Omit<ParsedSet, 'exerciseTitle' | 'exerciseNotes'>[];
 	}[];
 }
 
-const WORKING_SET = sql`lower(coalesce(${workoutSet.setType}, 'normal')) <> 'warmup'`;
-const HARD_SET = sql`(${WORKING_SET} and (lower(coalesce(${workoutSet.setType}, '')) = 'failure' or coalesce(${workoutSet.rpe}, 0) >= 8))`;
+const WORKING_SET = sql`lower(${workoutSet.setType}) <> 'warmup'`;
+const HARD_SET = sql`(${WORKING_SET} and (lower(${workoutSet.setType}) = 'failure' or coalesce(${workoutSet.rpe}, 0) >= 8))`;
 
 /** Rows per insert statement, keeping each one well under PostgreSQL's bind-parameter limit. */
 const SET_INSERT_CHUNK = 2_000;
 
 // Compare data rather than database IDs or CSV order; null and omitted optional fields agree.
-function canonicalSets(
-	sets: readonly { [K in keyof WorkoutSetInput]: WorkoutSetInput[K] | null }[]
-): string {
+function canonicalSets(sets: readonly { [K in keyof ParsedSet]: ParsedSet[K] | null }[]): string {
 	return sets
-		.map((set) => {
-			const normalized = {
+		.map((set) =>
+			JSON.stringify({
 				distanceKm: set.distanceKm ?? null,
 				durationSeconds: set.durationSeconds ?? null,
 				exerciseNotes: set.exerciseNotes ?? null,
@@ -117,20 +97,8 @@ function canonicalSets(
 				setType: set.setType,
 				supersetId: set.supersetId ?? null,
 				weightKg: set.weightKg ?? null
-			} satisfies Record<keyof WorkoutSetInput, unknown>;
-			return JSON.stringify([
-				normalized.distanceKm,
-				normalized.durationSeconds,
-				normalized.exerciseNotes,
-				normalized.exerciseTitle,
-				normalized.reps,
-				normalized.rpe,
-				normalized.setIndex,
-				normalized.setType,
-				normalized.supersetId,
-				normalized.weightKg
-			]);
-		})
+			} satisfies Record<keyof ParsedSet, unknown>)
+		)
 		.sort()
 		.join('\n');
 }
@@ -139,16 +107,16 @@ function canonicalSets(
  * Imports Hevy workouts with their sets. A workout is identified by its start time and title per
  * user, so the same export can be imported repeatedly: unchanged workouts are skipped, edited
  * ones are updated in place, and a renamed one is matched through the complete export.
+ * `withImportTimeZone` holds the lock that keeps two imports of one user apart.
  */
 export async function importWorkouts(
 	db: Database,
 	userId: string,
-	workouts: readonly WorkoutInput[],
+	workouts: readonly ParsedWorkout[],
 	// Complete file identities, not just this batch, prevent a rename consuming another session.
-	manifest: readonly Pick<WorkoutInput, 'startTime' | 'endTime' | 'title'>[] = workouts
+	manifest: readonly Pick<ParsedWorkout, 'startTime' | 'endTime' | 'title'>[] = workouts
 ): Promise<{ imported: number; updated: number; skipped: number; setsImported: number }> {
 	return db.transaction(async (tx) => {
-		await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for('update');
 		const result = { imported: 0, updated: 0, skipped: 0, setsImported: 0 };
 		const identitiesByStart = new Map<number, Map<string, number>>();
 		for (const row of manifest) {
@@ -190,7 +158,7 @@ export async function importWorkouts(
 		const setsByWorkout = new Map<
 			string,
 			(
-				| WorkoutSetInput
+				| ParsedSet
 				| Omit<typeof workoutSet.$inferSelect, 'id' | 'workoutId' | 'userId' | 'startTime'>
 			)[]
 		>();
@@ -269,31 +237,26 @@ export async function importWorkouts(
 			if (newIds.has(row.id)) inserts.push(row);
 			else updates.push(row);
 		}
-		for (let i = 0; i < inserts.length; i += SET_INSERT_CHUNK) {
-			await tx
-				.insert(workout)
-				.values(inserts.slice(i, i + SET_INSERT_CHUNK).map((row) => ({ ...row, userId })));
+		if (inserts.length > 0) {
+			await tx.insert(workout).values(inserts.map((row) => ({ ...row, userId })));
 		}
 		if (updates.length > 0) {
-			for (let i = 0; i < updates.length; i += SET_INSERT_CHUNK) {
-				const chunk = updates.slice(i, i + SET_INSERT_CHUNK);
-				const values = chunk.map(
-					(row) =>
-						sql`(${row.id}::uuid, ${row.title}::text, ${row.endTime.toISOString()}::timestamptz, ${row.description}::text)`
-				);
-				await tx.execute(sql`
+			const values = updates.map(
+				(row) =>
+					sql`(${row.id}::uuid, ${row.title}::text, ${row.endTime.toISOString()}::timestamptz, ${row.description}::text)`
+			);
+			await tx.execute(sql`
 					update ${workout} as w
 					set title = v.title, end_time = v.end_time, description = v.description
 					from (values ${sql.join(values, sql`, `)}) as v(id, title, end_time, description)
 					where w.id = v.id and w.user_id = ${userId}
 				`);
-				await tx.delete(workoutSet).where(
-					inArray(
-						workoutSet.workoutId,
-						chunk.map((row) => row.id)
-					)
-				);
-			}
+			await tx.delete(workoutSet).where(
+				inArray(
+					workoutSet.workoutId,
+					updates.map((row) => row.id)
+				)
+			);
 		}
 		const sets: (typeof workoutSet.$inferInsert)[] = [];
 		for (const row of changed.values()) {
@@ -344,9 +307,7 @@ export async function listWorkouts(
 			description: recent.description,
 			setsCount: sql<number>`count(${workoutSet.id})::int`,
 			hardSets: sql<number>`count(${workoutSet.id}) filter (where ${HARD_SET})::int`,
-			meanRpe: sql<
-				number | null
-			>`avg(${workoutSet.rpe}) filter (where ${WORKING_SET} and ${workoutSet.rpe} is not null)::float8`,
+			meanRpe: sql<number | null>`avg(${workoutSet.rpe}) filter (where ${WORKING_SET})::float8`,
 			volume: sql<number>`coalesce(sum(${workoutSet.weightKg} * ${workoutSet.reps}) filter (where ${WORKING_SET}), 0)::float8`,
 			exerciseTitles: sql<
 				string[]
@@ -433,10 +394,9 @@ export async function listTrainingDays(
 				hardSets: sql<number>`count(${workoutSet.id}) filter (where ${HARD_SET})::int`.as(
 					'hard_sets'
 				),
-				rpeSum:
-					sql<number>`coalesce(sum(${workoutSet.rpe}) filter (where ${WORKING_SET} and ${workoutSet.rpe} is not null), 0)`.as(
-						'rpe_sum'
-					),
+				rpeSum: sql<number>`coalesce(sum(${workoutSet.rpe}) filter (where ${WORKING_SET}), 0)`.as(
+					'rpe_sum'
+				),
 				rpeCount:
 					sql<number>`count(${workoutSet.id}) filter (where ${WORKING_SET} and ${workoutSet.rpe} is not null)::int`.as(
 						'rpe_count'
@@ -561,7 +521,7 @@ export async function exerciseSessions(
 			totalReps += reps;
 			distanceKm += dist;
 			durationSeconds += dur;
-			if (set.rpe !== null && Number.isFinite(set.rpe)) {
+			if (set.rpe !== null) {
 				rpeSum += set.rpe;
 				rpeCount += 1;
 			}
@@ -590,7 +550,7 @@ export async function exerciseSessions(
 		});
 	}
 
-	return sessions.sort((a, b) => a.startTime - b.startTime);
+	return sessions;
 }
 
 /** Returns one of the user's workouts with its sets grouped by exercise, or null. */

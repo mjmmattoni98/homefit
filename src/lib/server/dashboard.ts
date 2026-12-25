@@ -81,7 +81,7 @@ export async function listDailyVitals(db: Database, userId: string): Promise<Dai
 		}
 	}
 
-	return [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+	return [...byDay.values()];
 }
 
 export async function listScaleWeights(
@@ -115,9 +115,6 @@ export async function loadSleepWindow(
 	days: number,
 	now = new Date()
 ): Promise<Pick<Dashboard, 'timeZone' | 'today' | 'nights' | 'googleSleepNights'>> {
-	if (!Number.isSafeInteger(days) || days < 1 || days > 366) {
-		throw new Error('Invalid sleep window');
-	}
 	const today = localDate(timeZone, now);
 	const range = { from: dayFromNumber(dayNumber(today) - days + 1), to: today };
 	const [nights, googleSleepNights] = await Promise.all([

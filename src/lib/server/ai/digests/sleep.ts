@@ -16,13 +16,14 @@ export async function buildSleepDigest(
 	userId: string,
 	timeZone: string,
 	period: Period,
-	now = new Date()
+	today?: string
 ): Promise<AiDigest<Record<string, unknown>>> {
-	const dashboard = await loadDashboard(db, userId, timeZone, now);
+	const dashboard = await loadDashboard(db, userId, timeZone);
+	const day = today ?? dashboard.today;
 	const records = recordsByDay(dashboard.nights, dashboard.trainingDays);
 	const summary = summarizePeriod(
 		records,
-		dashboard.today,
+		day,
 		period,
 		dashboard.googleSleepNights.map((night) => night.night)
 	);

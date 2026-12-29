@@ -71,7 +71,7 @@ async function buildDigest(
 		case 'sleep': {
 			const period = PERIODS.get(subject);
 			if (period === undefined) throw new AiNotFoundError();
-			return buildSleepDigest(db, userId, context.timeZone, period);
+			return buildSleepDigest(db, userId, context.timeZone, period, context.today);
 		}
 		case 'exercise':
 			if (subject.length === 0 || subject.length > 500) throw new AiNotFoundError();

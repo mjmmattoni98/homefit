@@ -134,26 +134,14 @@ describe('AI digests', () => {
 	});
 
 	it('marks a digest empty without treating a missing row as AI data', async () => {
-		const digest = await buildSleepDigest(
-			test.db,
-			userId,
-			'UTC',
-			7,
-			new Date('2026-12-21T12:00:00Z')
-		);
+		const digest = await buildSleepDigest(test.db, userId, 'UTC', 7, '2026-12-21');
 		expect(digest.empty).toBe(true);
 		expect(digest.data).toMatchObject({ from: '2026-12-15', to: '2026-12-21' });
 	});
 
 	it('builds compact sleep, exercise, goals, and weekly digests', async () => {
 		await seedFitnessData();
-		const sleep = await buildSleepDigest(
-			test.db,
-			userId,
-			'UTC',
-			7,
-			new Date('2026-12-21T12:00:00Z')
-		);
+		const sleep = await buildSleepDigest(test.db, userId, 'UTC', 7, '2026-12-21');
 		const exercise = await buildExerciseDigest(test.db, userId, 'Bench Press', 'UTC');
 		const goals = await buildGoalsDigest(test.db, userId, '2026-12-20', 'UTC');
 		const weekly = await buildWeeklyDigest(test.db, userId, 'UTC', '2026-12-14');
